@@ -3,9 +3,11 @@ import SwiftSonic
 
 struct LyricsView: View {
     @Bindable var viewModel: LyricsViewModel
+    @State private var viewID = UUID()
 
     var body: some View {
-        Group {
+        // ZStack, not Group: modifiers on a Group apply to each branch, so a branch switch would hide the model.
+        ZStack {
             switch viewModel.state {
             case .loading:
                 ProgressView()
@@ -24,8 +26,15 @@ struct LyricsView: View {
                 errorState(message)
             }
         }
-        .onAppear { viewModel.setVisible(true) }
-        .onDisappear { viewModel.setVisible(false) }
+        // Keyed by model: a song change hands this view a new model without a new onAppear.
+        .task(id: ObjectIdentifier(viewModel)) {
+            let model = viewModel
+            model.setVisible(true, viewID: viewID)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3600))
+            }
+            model.setVisible(false, viewID: viewID)
+        }
         .onChange(of: viewModel.isPlaying) { _, _ in viewModel.reconcileTracking() }
     }
 
@@ -56,6 +65,16 @@ struct LyricsView: View {
                       let newIndex else { return }
                 withAnimation(.easeInOut(duration: 0.3)) {
                     proxy.scrollTo(newIndex, anchor: .center)
+                }
+            }
+            // Jump to the playing line on appear and when auto-follow resumes.
+            .task(id: viewModel.followRequest) {
+                await Task.yield()
+                guard viewModel.autoScrollEnabled,
+                      !viewModel.isUserScrolling,
+                      let index = viewModel.currentLineIndex else { return }
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    proxy.scrollTo(index, anchor: .center)
                 }
             }
             .onScrollPhaseChange { _, newPhase in

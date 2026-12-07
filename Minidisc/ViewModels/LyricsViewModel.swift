@@ -15,14 +15,21 @@ final class LyricsViewModel {
     private(set) var currentLineIndex: Int?
     private(set) var availableLanguages: [String] = []
     var selectedLanguage: String?
-    var autoScrollEnabled: Bool = true
+    var autoScrollEnabled: Bool = true {
+        didSet { if autoScrollEnabled && !oldValue { followRequest &+= 1 } }
+    }
     private(set) var isUserScrolling: Bool = false
+    /// Bumped when the view should scroll back to the playing line without waiting for the next line change.
+    private(set) var followRequest = 0
 
     private var lyricsList: LyricsList?
     private var trackingTask: Task<Void, Never>?
     private(set) var resumeTask: Task<Void, Never>?
     private let resumeDelay: Duration
-    private var isShown = false
+    /// One entry per LyricsView on screen; a replacing view can appear before the old one disappears.
+    private var shownViews: Set<UUID> = []
+    nonisolated static let defaultViewID = UUID()
+    var isTracking: Bool { trackingTask != nil }
 
     nonisolated enum State: Equatable {
         case loading
@@ -111,8 +118,9 @@ final class LyricsViewModel {
         resumeTask?.cancel()
         resumeTask = Task { [weak self, resumeDelay] in
             try? await Task.sleep(for: resumeDelay)
-            guard !Task.isCancelled else { return }
-            self?.isUserScrolling = false
+            guard !Task.isCancelled, let self else { return }
+            self.isUserScrolling = false
+            self.followRequest &+= 1
         }
     }
 
@@ -135,16 +143,26 @@ final class LyricsViewModel {
     }
 
     /// Called when the lyrics view appears/disappears. The auto-scroll resume task is torn down on hide.
-    func setVisible(_ visible: Bool) {
-        isShown = visible
-        if !visible {
+    func setVisible(_ visible: Bool, viewID: UUID = LyricsViewModel.defaultViewID) {
+        if visible {
+            shownViews.insert(viewID)
+        } else {
+            shownViews.remove(viewID)
+        }
+        if shownViews.isEmpty {
             resumeTask?.cancel()
             resumeTask = nil
+            isUserScrolling = false
         }
         reconcileTracking()
     }
 
     func reconcileTracking() {
+        let isShown = !shownViews.isEmpty
+        // Place the line now, also while paused.
+        if isShown && hasSyncedLyrics {
+            update(elapsedMs: Int(playerState.position * 1000))
+        }
         if isShown && isPlaying && hasSyncedLyrics {
             startTimer()
         } else {

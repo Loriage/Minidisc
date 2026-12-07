@@ -44,6 +44,7 @@ struct FullPlayerView: View {
     @State private var surface: PlayerSurface = .player
     @State private var lyricsViewModel: LyricsViewModel?
     @State private var trackSwipe = TrackSwipeInteraction()
+    @State private var playerSize: CGSize = .zero
     @Namespace private var morphNS
 
     // MARK: - Player layout
@@ -114,8 +115,30 @@ struct FullPlayerView: View {
                 : Array(repeating: colorExtractor.cachedColor(for: coverArtId) ?? .black, count: 4))
         let showingQueue = isQueueVisible(playerState)
 
-        surfaceStack(playerState, coverArtId: coverArtId, showingQueue: showingQueue)
+        Group {
+            if PlayerLayout.resolve(size: playerSize) == .short {
+                HStack(spacing: MinidiscSpacing.xl) {
+                    // Lyrics and the queue take the cover's place, as they do in the column.
+                    if showLyrics || showingQueue {
+                        sidePane(playerState)
+                            .frame(maxWidth: .infinity)
+                    } else {
+                        flowingCover(playerState, coverArtId: coverArtId, isSource: true)
+                            .padding(.vertical, MinidiscSpacing.xxxl)
+                            .aspectRatio(1, contentMode: .fit)
+                            .frame(maxWidth: max(120, playerSize.width - 360)) // leaves the controls ~300 pt
+                            .padding(.leading, MinidiscSpacing.xxl)
+                    }
+                    surfaceStack(playerState, coverArtId: coverArtId, showingQueue: false, coverBeside: true)
+                        .frame(maxWidth: .infinity)
+                        .padding(.trailing, MinidiscSpacing.l)
+                }
+            } else {
+                surfaceStack(playerState, coverArtId: coverArtId, showingQueue: showingQueue)
+            }
+        }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { playerSize = $0 }
             .minidiscContentWidth()
             .padding(contentInsets)
             .environment(\.colorScheme, .dark)
@@ -129,8 +152,10 @@ struct FullPlayerView: View {
     private func surfaceStack(
         _ playerState: PlayerState,
         coverArtId: String,
-        showingQueue: Bool
+        showingQueue: Bool,
+        coverBeside: Bool = false
     ) -> some View {
+        let showLyrics = showLyrics && !coverBeside
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 flowGap((showLyrics || showingQueue) ? 44 : Self.playerTopGap)
@@ -159,7 +184,7 @@ struct FullPlayerView: View {
                     }
 
                     // Keep the cover mounted across player and queue for matched geometry.
-                    if !showLyrics {
+                    if !showLyrics && !coverBeside {
                         flowingCover(playerState, coverArtId: coverArtId, isSource: !showingQueue)
                             .allowsHitTesting(!showingQueue)
                             .padding(.horizontal, showingQueue ? 0 : Self.playerCoverHPadding)
@@ -203,7 +228,7 @@ struct FullPlayerView: View {
                 )
                 .padding(.top, Self.playerControlsSpacing)
 
-                if dynamicTypeSize < .accessibility1 {
+                if dynamicTypeSize < .accessibility1 && !coverBeside {
                     VolumeSection(contentColor: vm.contentColor, secondaryContentColor: vm.secondaryContentColor)
                         .padding(.horizontal, Self.playerHorizontalPadding)
                         .padding(.top, Self.playerControlsSpacing)
@@ -228,7 +253,54 @@ struct FullPlayerView: View {
         }
         .overlay(alignment: .top) {
             topBar
+                .padding(.top, coverBeside ? MinidiscSpacing.m : 0)
         }
+    }
+
+    /// Lyrics or the queue beside the controls.
+    @ViewBuilder
+    private func sidePane(_ playerState: PlayerState) -> some View {
+        VStack(spacing: 0) {
+            if showLyrics {
+                if let lyricsVM = lyricsViewModel {
+                    LyricsView(viewModel: lyricsVM)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, 20)
+                        .mask(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .clear, location: 0),
+                                    .init(color: .black, location: 0.08),
+                                    .init(color: .black, location: 0.88),
+                                    .init(color: .clear, location: 1)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                } else {
+                    Color.clear
+                }
+            } else {
+                queuePills(playerState)
+                    .padding(.horizontal, MinidiscSpacing.l)
+                    .padding(.bottom, MinidiscSpacing.m)
+                InlineQueueList(
+                    playerState: playerState,
+                    contentColor: vm.contentColor,
+                    secondaryContentColor: vm.secondaryContentColor,
+                    loadArtwork: true
+                )
+                .environment(\.colorScheme, .dark)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding(.top, 44)
+        .padding(.bottom, MinidiscSpacing.l)
+        .padding(.leading, MinidiscSpacing.xl)
+        .padding(.trailing, MinidiscSpacing.s)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("player.sidePane")
     }
 
     private func flowGap(_ floor: CGFloat) -> some View {

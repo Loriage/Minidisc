@@ -48,7 +48,8 @@ final class MockPlayerService: PlayerServiceProtocol {
 private func makeViewModel(
     songId: String = "song-1",
     serverId: UUID = UUID(),
-    lyrics: LyricsList? = nil
+    lyrics: LyricsList? = nil,
+    playerState: PlayerState = PlayerState()
 ) throws -> (LyricsViewModel, MockPlayerService) {
     let container = try ModelContainer(
         for: Schema([CachedLyrics.self]),
@@ -65,7 +66,6 @@ private func makeViewModel(
     let serverService = MockLyricsServerService()
     let service = LyricsService(serverService: serverService, modelContainer: container)
     let playerService = MockPlayerService()
-    let playerState = PlayerState()
 
     let vm = LyricsViewModel(
         track: DisplayableSong(
@@ -241,6 +241,55 @@ struct LyricsViewModelScrollTests {
 
         await vm.resumeTask?.value
         #expect(vm.isUserScrolling == false)
+    }
+}
+
+@Suite("LyricsViewModel — follow across view swaps")
+@MainActor
+struct LyricsViewModelFollowTests {
+
+    @Test func newViewAppearingBeforeOldDisappears_keepsTracking() async throws {
+        let state = PlayerState()
+        state.playbackState = .playing
+        let (vm, _) = try makeViewModel(lyrics: syncedList(), playerState: state)
+        await vm.load()
+        let upright = UUID(), sidePane = UUID()
+        vm.setVisible(true, viewID: upright)
+        #expect(vm.isTracking)
+        // A replacing view appears before the old one disappears (rotation, fold).
+        vm.setVisible(true, viewID: sidePane)
+        vm.setVisible(false, viewID: upright)
+        #expect(vm.isTracking, "the side pane is still on screen")
+        vm.setVisible(false, viewID: sidePane)
+        #expect(!vm.isTracking)
+    }
+
+    @Test func appearing_placesTheLineAtOnce_evenPaused() async throws {
+        let state = PlayerState()
+        state.position = 1.5
+        let (vm, _) = try makeViewModel(lyrics: syncedList(), playerState: state)
+        await vm.load()
+        vm.setVisible(true)
+        #expect(vm.currentLineIndex == 1)
+        #expect(!vm.isTracking, "paused: no timer")
+    }
+
+    @Test func resumeAfterUserScroll_requestsAFollow() async throws {
+        let (vm, _) = try makeViewModel()
+        let before = vm.followRequest
+        vm.userStartedScrolling()
+        await vm.resumeTask?.value
+        #expect(vm.isUserScrolling == false)
+        #expect(vm.followRequest == before + 1)
+    }
+
+    @Test func autoScrollBackOn_requestsAFollow() throws {
+        let (vm, _) = try makeViewModel()
+        let before = vm.followRequest
+        vm.autoScrollEnabled = false
+        #expect(vm.followRequest == before)
+        vm.autoScrollEnabled = true
+        #expect(vm.followRequest == before + 1)
     }
 }
 

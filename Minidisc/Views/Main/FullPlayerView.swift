@@ -33,6 +33,7 @@ struct FullPlayerView: View {
     @Environment(DominantColorExtractor.self) private var colorExtractor
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     var artworkNamespace: Namespace.ID? = nil
     var contentInsets: EdgeInsets = .init()
     var initialArtwork: PlayerArtworkSnapshot? = nil
@@ -44,6 +45,7 @@ struct FullPlayerView: View {
     @State private var surface: PlayerSurface = .player
     @State private var lyricsViewModel: LyricsViewModel?
     @State private var trackSwipe = TrackSwipeInteraction()
+    @State private var playerSize: CGSize = .zero
     @Namespace private var morphNS
 
     // MARK: - Player layout
@@ -113,9 +115,25 @@ struct FullPlayerView: View {
             ?? (vm.coverArtID == coverArtId ? vm.backgroundColors
                 : Array(repeating: colorExtractor.cachedColor(for: coverArtId) ?? .black, count: 4))
         let showingQueue = isQueueVisible(playerState)
+        let layout = PlayerLayout.resolve(sizeClass: horizontalSizeClass, size: playerSize,
+                                          isLiveStream: playerState.isLiveStream)
 
-        surfaceStack(playerState, coverArtId: coverArtId, showingQueue: showingQueue)
+        Group {
+            if layout == .wide {
+                // The panes meet at the screen's centre (the fold), not the centre of the inset content.
+                let fullWidth = playerSize.width + contentInsets.leading + contentInsets.trailing
+                HStack(spacing: 0) {
+                    surfaceStack(playerState, coverArtId: coverArtId, showingQueue: false, sidePaneBeside: true)
+                        .frame(width: max(0, min(playerSize.width, fullWidth / 2 - contentInsets.leading)))
+                    sidePane(playerState)
+                        .frame(maxWidth: .infinity)
+                }
+            } else {
+                surfaceStack(playerState, coverArtId: coverArtId, showingQueue: showingQueue)
+            }
+        }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { playerSize = $0 }
             .minidiscContentWidth()
             .padding(contentInsets)
             .environment(\.colorScheme, .dark)
@@ -129,8 +147,10 @@ struct FullPlayerView: View {
     private func surfaceStack(
         _ playerState: PlayerState,
         coverArtId: String,
-        showingQueue: Bool
+        showingQueue: Bool,
+        sidePaneBeside: Bool = false
     ) -> some View {
+        let showLyrics = showLyrics && !sidePaneBeside
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 flowGap((showLyrics || showingQueue) ? 44 : Self.playerTopGap)
@@ -218,6 +238,7 @@ struct FullPlayerView: View {
             BottomToolbar(
                 showLyrics: $showLyrics,
                 surface: $surface,
+                switchesSidePane: sidePaneBeside,
                 isLiveStream: playerState.isLiveStream,
                 secondaryContentColor: vm.secondaryContentColor,
                 accentColor: MinidiscColors.accent,
@@ -228,7 +249,54 @@ struct FullPlayerView: View {
         }
         .overlay(alignment: .top) {
             topBar
+                .padding(.top, sidePaneBeside ? MinidiscSpacing.m : 0)
         }
+    }
+
+    /// Lyrics or the queue beside the player.
+    @ViewBuilder
+    private func sidePane(_ playerState: PlayerState) -> some View {
+        VStack(spacing: 0) {
+            if showLyrics {
+                if let lyricsVM = lyricsViewModel {
+                    LyricsView(viewModel: lyricsVM)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.horizontal, 20)
+                        .mask(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .clear, location: 0),
+                                    .init(color: .black, location: 0.08),
+                                    .init(color: .black, location: 0.88),
+                                    .init(color: .clear, location: 1)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                } else {
+                    Color.clear
+                }
+            } else {
+                queuePills(playerState)
+                    .padding(.horizontal, MinidiscSpacing.l)
+                    .padding(.bottom, MinidiscSpacing.m)
+                InlineQueueList(
+                    playerState: playerState,
+                    contentColor: vm.contentColor,
+                    secondaryContentColor: vm.secondaryContentColor,
+                    loadArtwork: true
+                )
+                .environment(\.colorScheme, .dark)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding(.top, 44)
+        .padding(.bottom, MinidiscSpacing.l)
+        .padding(.leading, MinidiscSpacing.xl) // keeps the pills off the fold
+        .padding(.trailing, MinidiscSpacing.s)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("player.sidePane")
     }
 
     private func flowGap(_ floor: CGFloat) -> some View {
@@ -930,6 +998,7 @@ private struct PlaybackControlsView: View {
 private struct BottomToolbar: View {
     @Binding var showLyrics: Bool
     @Binding var surface: PlayerSurface
+    var switchesSidePane = false
     let isLiveStream: Bool
     let secondaryContentColor: Color
     let accentColor: Color
@@ -941,6 +1010,8 @@ private struct BottomToolbar: View {
                 Button {
                     if surface == .queue { surface = .player }
                     withAnimation(.smooth(duration: 0.3)) { showLyrics.toggle() }
+                    // The side pane falls back to the queue, so it is never empty.
+                    if switchesSidePane && !showLyrics { surface = .queue }
                 } label: {
                     Image(systemName: "quote.bubble")
                         .font(.title3)
@@ -957,7 +1028,10 @@ private struct BottomToolbar: View {
 
             if !isLiveStream {
                 Button {
-                    if surface == .queue {
+                    if switchesSidePane {
+                        surface = .queue
+                        showLyrics = false
+                    } else if surface == .queue {
                         surface = .player
                     } else {
                         surface = .queue
@@ -966,7 +1040,7 @@ private struct BottomToolbar: View {
                 } label: {
                     Image(systemName: "list.bullet")
                         .font(.title3)
-                        .foregroundStyle(surface == .queue ? accentColor : secondaryContentColor)
+                        .foregroundStyle(surface == .queue || (switchesSidePane && !showLyrics) ? accentColor : secondaryContentColor)
                         .overlay(alignment: .topTrailing) {
                             if let badge = playerState.queueModeBadge {
                                 Image(systemName: badge)

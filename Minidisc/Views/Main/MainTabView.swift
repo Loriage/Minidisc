@@ -16,6 +16,14 @@ struct MainTabView: View {
     private typealias AppTab = PlayerAlbumNavigation.Tab
 
     private var lidarrConnected: Bool { container?.lidarrSettings.isConnected == true }
+    private var aurral: AurralClient? {
+        container?.aurralSettings.client(for: container?.serverState.activeConnectionVersion)
+    }
+
+    private var integrationTitle: LocalizedStringKey {
+        if aurral == nil { return "Lidarr" }
+        return lidarrConnected ? "Integrations" : "Aurral"
+    }
 
     private var hasTrack: Bool {
         container?.playerState.currentTrack != nil || container?.playerState.isLiveStream == true
@@ -70,11 +78,22 @@ struct MainTabView: View {
                 .environment(\.albumNavigationContext, AlbumNavigationContext(navigation: albumNavigation, tab: .library))
             }
 
-            if lidarrConnected {
-                Tab("Lidarr", systemImage: "opticaldisc.fill", value: AppTab.lidarr) {
+            if lidarrConnected || aurral != nil {
+                Tab(integrationTitle, systemImage: "opticaldisc.fill", value: AppTab.integrations) {
                     NavigationStack {
-                        LidarrLibraryView()
+                        if let aurral, lidarrConnected {
+                            List {
+                                NavigationLink("Lidarr") { LidarrLibraryView() }
+                                NavigationLink("Aurral") { AurralView(client: aurral) }
+                            }
+                            .navigationTitle("Integrations")
+                        } else if let aurral {
+                            AurralView(client: aurral)
+                        } else {
+                            LidarrLibraryView()
+                        }
                     }
+                    .id(aurral.map(ObjectIdentifier.init))
                 }
             }
 
@@ -104,8 +123,8 @@ struct MainTabView: View {
             searchPath = NavigationPath()
             searchText = ""
         }
-        .onChange(of: lidarrConnected, initial: true) {
-            if !lidarrConnected, selectedTab == .lidarr {
+        .onChange(of: lidarrConnected || aurral != nil, initial: true) {
+            if !lidarrConnected, aurral == nil, selectedTab == .integrations {
                 selectedTab = .home
             }
         }
@@ -123,6 +142,10 @@ struct MainTabView: View {
         .task(id: container?.serverState.accessSnapshot) {
             guard container?.serverState.activeServer != nil, container?.serverState.isOnline == true else { return }
             try? await container?.favoritesService.syncFromServer()
+        }
+        .task(id: container?.serverState.accessSnapshot) {
+            guard let container else { return }
+            await container.aurralSettings.detect(container.serverService, access: container.serverState.accessSnapshot)
         }
         .onReceive(NotificationCenter.default.publisher(for: .minidiscNavigateToArtist)) { note in
             guard let id   = note.userInfo?["artistId"]   as? String,
@@ -153,7 +176,7 @@ struct MainTabView: View {
                 case .discover: discoverPath.append(album)
                 case .library: libraryPath.append(album)
                 case .search: searchPath.append(album)
-                case .lidarr: break // Lidarr resolves to Home before reaching this point.
+                case .integrations: break
                 }
             }
         }

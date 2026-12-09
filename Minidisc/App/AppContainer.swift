@@ -56,6 +56,7 @@ final class AppContainer {
     let crossfadeSettings: CrossfadeSettings
     let streamSettings: StreamSettings
     let lidarrSettings: LidarrSettings
+    let aurralSettings: AurralSettings
     private var lifecycleTasks: [Task<Void, Never>] = []
 
     init(
@@ -88,6 +89,7 @@ final class AppContainer {
         let keychain = KeychainService()
         keychainService = keychain
         lidarrSettings = LidarrSettings(keychain: keychain, defaults: userDefaults)
+        aurralSettings = AurralSettings(keychain: keychain)
 
         let favoritesStore = OfflineFavoritesStore(directory: inMemory
             ? URL.temporaryDirectory.appendingPathComponent("minidisc-favorites-\(UUID())")
@@ -273,6 +275,7 @@ final class AppContainer {
                 guard !Task.isCancelled else { return }
                 await lidarrSettings.loadPersistedState()
             },
+            Task { [aurralSettings] in await aurralSettings.loadPersistedState() },
             Task { [externalArtworkCache] in
                 guard !Task.isCancelled else { return }
                 await externalArtworkCache.runGarbageCollection()

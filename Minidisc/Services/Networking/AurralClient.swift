@@ -1,0 +1,235 @@
+import Foundation
+
+nonisolated struct AurralUser: Decodable, Sendable {
+    let role: String
+    let permissions: Permissions?
+
+    struct Permissions: Decodable, Sendable {
+        let addArtist: Bool?
+        let addAlbum: Bool?
+        let accessPlaylists: Bool?
+    }
+
+    var canRequestAlbums: Bool { role == "admin" || permissions?.addAlbum == true }
+    var canRequestArtists: Bool { role == "admin" || permissions?.addArtist == true }
+    var canManageFlows: Bool { role == "admin" || permissions?.accessPlaylists == true }
+}
+
+nonisolated struct AurralRequest: Decodable, Identifiable, Sendable {
+    let id: String
+    let title: String
+    let subtitle: String?
+    let status: String
+    let statusLabel: String?
+}
+
+nonisolated struct AurralSearchItem: Decodable, Identifiable, Sendable {
+    enum Kind: String, Codable, Sendable { case artist, album }
+    let type: Kind
+    let id: String
+    let name: String?
+    let title: String?
+    let artistName: String?
+    let artistMbid: String?
+    let inLibrary: Bool
+
+    var displayName: String { title ?? name ?? id }
+
+    var canRequest: Bool {
+        guard !id.isEmpty else { return false }
+        switch type {
+        case .artist: return name?.isEmpty == false
+        case .album: return title?.isEmpty == false && artistName?.isEmpty == false && artistMbid?.isEmpty == false
+        }
+    }
+}
+
+nonisolated struct AurralFlow: Decodable, Identifiable, Sendable {
+    let id: String
+    let name: String
+    let size: Int
+    let enabled: Bool
+    let scheduleDays: [Int]
+    let scheduleTime: String
+}
+
+nonisolated struct AurralFlowTemplate: Decodable, Identifiable, Sendable {
+    let id: String
+    let name: String
+    let description: String?
+    let available: Bool
+}
+
+nonisolated struct AurralFlowEdit: Encodable, Sendable {
+    let name: String
+    let size: Int
+    let scheduleDays: [Int]
+    let scheduleTime: String
+}
+
+actor AurralClient {
+    enum Credential: Sendable {
+        case account(username: String, password: String)
+        case apiKey(String)
+    }
+
+    private struct Login: Decodable {
+        let token: String
+        let user: AurralUser
+    }
+
+    private struct APIError: Decodable {
+        let message: String?
+        let error: String?
+    }
+
+    private struct ResponseError: LocalizedError {
+        let status: Int
+        let message: String?
+        var errorDescription: String? { message ?? HTTPURLResponse.localizedString(forStatusCode: status) }
+    }
+
+    private final class RedirectPolicy: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    private let baseURL: URL
+    private let credential: Credential
+    private let headers: [String: String]
+    private let session: URLSession
+    private let redirectPolicy = RedirectPolicy()
+    private var login: Login?
+    private var pendingLogin: Task<Login, Error>?
+
+    init(baseURL: URL, credential: Credential, headers: [String: String] = [:],
+         session: URLSession = URLSession(configuration: .ephemeral)) {
+        self.baseURL = baseURL
+        self.credential = credential
+        self.headers = headers
+        self.session = session
+    }
+
+    private func send(_ path: [String], method: String, query: [URLQueryItem] = [],
+                      body: Data? = nil, token: String? = nil) async throws -> Data {
+        var url = baseURL.appending(component: "api")
+        for part in path {
+            guard !part.isEmpty, part != ".", part != "..", !part.contains("/") else { throw URLError(.badURL) }
+            url.append(component: part)
+        }
+        if !query.isEmpty { url.append(queryItems: query) }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        request.httpMethod = method
+        request.httpBody = body
+        for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if case .apiKey(let key) = credential { request.setValue(key, forHTTPHeaderField: "X-Api-Key") }
+        let (data, response) = try await session.data(for: request, delegate: redirectPolicy)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard (200..<300).contains(http.statusCode) else {
+            let error = try? JSONDecoder().decode(APIError.self, from: data)
+            throw ResponseError(status: http.statusCode, message: error?.message ?? error?.error)
+        }
+        return data
+    }
+
+    private func authenticate() async throws -> Login {
+        if let login { return login }
+        if let pendingLogin { return try await pendingLogin.value }
+        guard case let .account(username, password) = credential else { throw URLError(.userAuthenticationRequired) }
+        let task = Task {
+            let body = try JSONEncoder().encode(["username": username, "password": password])
+            let data = try await send(["auth", "login"], method: "POST", body: body)
+            return try JSONDecoder().decode(Login.self, from: data)
+        }
+        pendingLogin = task
+        defer { pendingLogin = nil }
+        let result = try await task.value
+        login = result
+        return result
+    }
+
+    private func data(_ path: [String], method: String = "GET", query: [URLQueryItem] = [],
+                      body: Data? = nil) async throws -> Data {
+        let token: String?
+        switch credential {
+        case .account: token = try await authenticate().token
+        case .apiKey: token = nil
+        }
+        do {
+            return try await send(path, method: method, query: query, body: body, token: token)
+        } catch let error as ResponseError where error.status == 401 && token != nil {
+            if login?.token == token { login = nil }
+            let renewed = try await authenticate()
+            return try await send(path, method: method, query: query, body: body, token: renewed.token)
+        }
+    }
+
+    func user() async throws -> AurralUser {
+        if case .account = credential { return try await authenticate().user }
+        struct Response: Decodable { let user: AurralUser }
+        return try await JSONDecoder().decode(Response.self, from: data(["auth", "me"])).user
+    }
+
+    func requests() async throws -> [AurralRequest] {
+        try await JSONDecoder().decode([AurralRequest].self, from: data(["requests"], query: [.init(name: "refresh", value: "1")]))
+    }
+
+    func search(_ text: String, kind: AurralSearchItem.Kind) async throws -> [AurralSearchItem] {
+        struct Results: Decodable { let items: [AurralSearchItem] }
+        let query = [URLQueryItem(name: "q", value: text), .init(name: "scope", value: kind.rawValue)]
+        return try await JSONDecoder().decode(Results.self, from: data(["search"], query: query)).items
+    }
+
+    func request(_ item: AurralSearchItem) async throws {
+        guard item.canRequest else { throw URLError(.cannotParseResponse) }
+        let path: [String]
+        let payload: [String: String]
+        switch item.type {
+        case .album:
+            path = ["library", "albums", "request"]
+            payload = ["albumMbid": item.id, "albumName": item.displayName,
+                       "artistMbid": item.artistMbid, "artistName": item.artistName].compactMapValues { $0 }
+        case .artist:
+            path = ["library", "artists"]
+            payload = ["foreignArtistId": item.id, "artistName": item.displayName]
+        }
+        _ = try await data(path, method: "POST", body: JSONEncoder().encode(payload))
+    }
+
+    func flows() async throws -> [AurralFlow] {
+        struct Response: Decodable { let flows: [AurralFlow] }
+        return try await JSONDecoder().decode(Response.self, from: data(["playlists", "status"])).flows
+    }
+
+    func templates() async throws -> [AurralFlowTemplate] {
+        struct Response: Decodable { let templates: [AurralFlowTemplate] }
+        return try await JSONDecoder().decode(Response.self, from: data(["playlists", "flow-templates"])).templates.filter(\.available)
+    }
+
+    func createFlow(name: String, templateID: String) async throws {
+        _ = try await data(["playlists", "flows"], method: "POST",
+                           body: JSONEncoder().encode(["name": name, "templateId": templateID]))
+    }
+
+    func editFlow(id: String, changes: AurralFlowEdit) async throws {
+        _ = try await data(["playlists", "flows", id], method: "PUT", body: JSONEncoder().encode(changes))
+    }
+
+    func setEnabled(_ enabled: Bool, id: String) async throws {
+        _ = try await data(["playlists", "flows", id, "enabled"], method: "PUT", body: JSONEncoder().encode(["enabled": enabled]))
+    }
+
+    func generateFlow(id: String) async throws {
+        _ = try await data(["playlists", "start", id], method: "POST", body: Data("{}".utf8))
+    }
+
+    func deleteFlow(id: String) async throws {
+        _ = try await data(["playlists", "flows", id], method: "DELETE")
+    }
+}

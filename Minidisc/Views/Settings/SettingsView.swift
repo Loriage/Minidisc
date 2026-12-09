@@ -866,6 +866,11 @@ private struct IntegrationsSettingsView: View {
                     Text("Lidarr")
                         .foregroundStyle(.primary)
                 }
+                if let container {
+                    NavigationLink("Aurral") {
+                        AurralSettingsView(settings: container.aurralSettings)
+                    }
+                }
                 NavigationLink {
                     ExternalProvidersSettingsView()
                 } label: {

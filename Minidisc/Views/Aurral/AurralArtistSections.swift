@@ -6,6 +6,7 @@ struct AurralArtistSections: View {
     let playlists: [AurralArtistPlaylist]
     let library: [AurralLibraryAlbum]
     let client: AurralClient
+    let canRequestAlbums: Bool
     let canMonitor: Bool
     let pending: Bool
     let toggle: (AurralLibraryAlbum) -> Void
@@ -28,8 +29,10 @@ struct AurralArtistSections: View {
                     AurralCatalogArtwork(source: track.artworkUrl, symbol: "music.note", client: client)
                 }
                 if let album = track.albumMbid {
-                    let url = client.baseURL.appending(component: "album").appending(component: album)
-                    Link(destination: track.trackMbid.map { url.appending(queryItems: [.init(name: "track", value: $0)]) } ?? url) { card }
+                    NavigationLink {
+                        AurralAlbumDetailView(source: .catalog(id: album, title: track.album, cover: track.artworkUrl),
+                                              client: client, canRequest: canRequestAlbums, selectedTrackID: track.trackMbid)
+                    } label: { card }
                 } else { card }
             }
             if let pick = catalog.featured(excluding: Set(byRelease.keys)) {
@@ -41,7 +44,7 @@ struct AurralArtistSections: View {
         releases(.init("Compilations", table: "Aurral"), compilations, library: byRelease)
         shelf("Library", items: unmatched) { album in
             releaseCard(title: album.albumName, subtitle: album.releaseDate.map { String($0.prefix(4)) },
-                        reference: album.id, libraryAlbum: album) {
+                        source: .library(album), libraryAlbum: album) {
                 AurralAlbumArtwork(albumID: album.id, client: client)
             }
         }
@@ -83,7 +86,8 @@ struct AurralArtistSections: View {
         return shelf(title, items: items, nextPage: next) { release in
             let owned = library[release.id.lowercased()]
             releaseCard(title: release.title, subtitle: showArtist ? release.credits?.first?.name ?? release.year : release.year,
-                        reference: release.id, libraryAlbum: owned) {
+                        source: .catalog(id: release.id, title: release.title, cover: release.coverUrl, credit: release.credits?.first),
+                        libraryAlbum: owned) {
                 if release.coverUrl == nil, let owned {
                     AurralAlbumArtwork(albumID: owned.id, client: client)
                 } else {
@@ -93,12 +97,14 @@ struct AurralArtistSections: View {
         }
     }
 
-    private func releaseCard<Cover: View>(title: String, subtitle: String?, reference: String,
+    private func releaseCard<Cover: View>(title: String, subtitle: String?, source: AurralAlbumSource,
                                           libraryAlbum: AurralLibraryAlbum?, @ViewBuilder cover: @escaping () -> Cover) -> some View {
         let progress = libraryAlbum?.trackProgress.map { String(localized: "\($0) tracks") }
         let metadata = [subtitle, progress].compactMap { $0 }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: MinidiscSpacing.xs) {
-            Link(destination: client.baseURL.appending(components: "album", reference)) {
+            NavigationLink {
+                AurralAlbumDetailView(source: source, client: client, canRequest: canRequestAlbums)
+            } label: {
                 AurralCatalogCell(grid: true, name: title, detail: metadata, cover: cover)
             }
             if let album = libraryAlbum, let monitored = album.monitored, canMonitor {

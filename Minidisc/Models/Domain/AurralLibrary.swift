@@ -30,6 +30,8 @@ nonisolated struct AurralLibraryAlbum: Decodable, Identifiable, Sendable {
 
     let id: String
     let albumName: String
+    let artistMbid: String?
+    let artistName: String?
     let mbid: String?
     let releaseGroupMbid: String?
     var monitored: Bool?

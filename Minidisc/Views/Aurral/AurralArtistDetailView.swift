@@ -76,7 +76,7 @@ struct AurralArtistDetailView: View {
                     ProgressView().frame(maxWidth: .infinity)
                 }
                 AurralArtistSections(name: artist.artistName, catalog: catalog, playlists: playlists,
-                                     library: albums ?? [], client: client, canMonitor: user.canChangeMonitoring,
+                                     library: albums ?? [], client: client, canRequestAlbums: user.canRequestAlbums, canMonitor: user.canChangeMonitoring,
                                      pending: pending) { album in
                     Task { await toggle(album.id, to: album.monitored != true) }
                 }

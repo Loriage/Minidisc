@@ -103,6 +103,29 @@ struct AurralClientTests {
         #expect(!page.hasMore)
     }
 
+    @Test func catalogAlbumLoadsItsTracksAndRequestsTheCreditedArtist() async throws {
+        let api = client()
+        let album = try await api.releaseGroup(id: "soundtrack")
+        let rows = try await api.albumTracks(for: .catalog(id: album.id, title: nil, cover: nil))
+        #expect(rows.map(\.title) == ["Opening", "Closing"])
+        #expect(rows.map(\.discNumber) == [1, 2])
+        #expect(rows.first?.length == 61000 && rows.last?.length == nil)
+        #expect(try await api.albumRequestState(releaseID: album.id) == .canRequest)
+        let credit = try #require(album.credits?.first)
+        try await api.requestAlbum(id: album.id, title: album.title,
+                                   artistMbid: try #require(credit.artist?.id), artistName: try #require(credit.name))
+    }
+
+    @Test func libraryAlbumUsesItsLocalIDAndChecksExistingDownloads() async throws {
+        let api = client()
+        let album = try #require(try await api.albums(for: "52").first)
+        let source = AurralAlbumSource.library(album)
+        #expect(source.libraryAlbum?.id == "9")
+        #expect(try await api.albumTracks(for: source).first?.title == "Local track")
+        #expect(try await api.albumRequestState(releaseID: "present") == .inLibrary)
+        #expect(try await api.albumRequestState(releaseID: "pending") == .requested)
+    }
+
     @Test func deniedRequestSurfacesTheServerMessage() async throws {
         do {
             try await client().deleteFlow(id: "other")
@@ -142,6 +165,23 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
         guard request.value(forHTTPHeaderField: "Authorization") == "Bearer session"
                 || request.value(forHTTPHeaderField: "X-Api-Key") == "personal" else { return (401, "{}") }
         switch (method, path) {
+        case ("GET", "/aurral/api/artists/release-group/soundtrack"):
+            return (200, #"{"id":"soundtrack","title":"Soundtrack","artist-credit":[{"name":"Various Artists","artist":{"id":"various"}}]}"#)
+        case ("GET", "/aurral/api/artists/release-group/soundtrack/tracks"):
+            return (200, #"[{"title":"Opening","trackNumber":1,"discNumber":1,"length":61000},{"title":"Closing","trackNumber":1,"discNumber":2}]"#)
+        case ("GET", "/aurral/api/library/tracks") where url.query == "albumId=9":
+            return (200, #"[{"id":"23","title":"Local track","trackNumber":1,"discNumber":1}]"#)
+        case ("POST", "/aurral/api/library/albums/lookup/batch"):
+            switch body["mbids"] as? [String] {
+            case ["soundtrack"]: return (200, "{}")
+            case ["present"]: return (200, #"{"present":{"libraryAlbumId":"9","managed":false,"status":"available"}}"#)
+            case ["pending"]: return (200, #"{"pending":{"libraryAlbumId":"77","managed":true,"status":"partial"}}"#)
+            default: break
+            }
+        case ("GET", "/aurral/api/library/albums/77/status"):
+            return (200, #"{"status":"downloading"}"#)
+        case ("POST", "/aurral/api/library/albums/request") where body == ["albumMbid":"soundtrack","albumName":"Soundtrack","artistMbid":"various","artistName":"Various Artists"]:
+            return (201, "{}")
         case ("GET", "/aurral/api/library/artists"):
             return (200, #"[{"id":"52","artistName":"Artist","monitored":true,"statistics":{"albumCount":2}}]"#)
         case ("GET", "/aurral/api/library/albums") where url.query == "artistId=52":

@@ -10,7 +10,11 @@ nonisolated struct AurralReleaseGroup: Decodable, Identifiable, Sendable {
     let coverUrl: String?
     let credits: [Credit]?
 
-    struct Credit: Decodable { let name: String? }
+    struct Credit: Decodable {
+        struct Artist: Decodable { let id: String?; let name: String? }
+        let name: String?
+        let artist: Artist?
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, title, listenerCount, coverUrl

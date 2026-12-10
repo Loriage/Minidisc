@@ -326,6 +326,38 @@ actor AurralClient {
         _ = try await data(["library", "albums", id], method: "PUT", body: JSONEncoder().encode(["monitored": monitored]))
     }
 
+    func releaseGroup(id: String) async throws -> AurralReleaseGroup {
+        try await JSONDecoder().decode(AurralReleaseGroup.self, from: data(["artists", "release-group", id]))
+    }
+
+    func albumTracks(for source: AurralAlbumSource) async throws -> [AurralAlbumTrack] {
+        let decoder = JSONDecoder()
+        if let album = source.libraryAlbum {
+            let query = [URLQueryItem(name: "albumId", value: album.id)]
+            let tracks = try await decoder.decode([AurralAlbumTrack].self, from: data(["library", "tracks"], query: query))
+            if !tracks.isEmpty { return tracks }
+        }
+        guard let id = source.releaseID else { return [] }
+        return try await decoder.decode([AurralAlbumTrack].self, from: data(["artists", "release-group", id, "tracks"]))
+    }
+
+    func albumRequestState(releaseID: String) async throws -> AurralAlbumRequestState {
+        struct Match: Decodable { let libraryAlbumId: String; let status: String; let managed: Bool }
+        struct Activity: Decodable { let status: String }
+        let body = try JSONEncoder().encode(["mbids": [releaseID]])
+        let matches = try await JSONDecoder().decode([String: Match].self,
+            from: data(["library", "albums", "lookup", "batch"], method: "POST", body: body))
+        guard let album = matches[releaseID] else { return .canRequest }
+        if album.status == "available" { return .inLibrary }
+        guard album.managed else { return .canRequest }
+        let activity = try await JSONDecoder().decode(Activity.self, from: data(["library", "albums", album.libraryAlbumId, "status"]))
+        switch activity.status {
+        case "complete": return .inLibrary
+        case "queued", "downloading", "unreleased": return .requested
+        default: return .canRequest
+        }
+    }
+
     func artistCatalog(mbid: String, name: String) async throws -> AurralArtistCatalog {
         let query = [URLQueryItem(name: "artistName", value: name), .init(name: "appearsOnLimit", value: "24")]
         return try await JSONDecoder().decode(AurralArtistCatalog.self, from: data(["artists", mbid], query: query))

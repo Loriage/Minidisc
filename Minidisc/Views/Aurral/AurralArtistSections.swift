@@ -10,7 +10,7 @@ struct AurralArtistSections: View {
     let canRequestAlbums: Bool
     let canMonitor: Bool
     let pending: Bool
-    let toggle: (AurralLibraryAlbum) -> Void
+    let toggle: (AurralAlbumSource, AurralLibraryAvailability.Monitoring?) -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var side: CGFloat { dynamicTypeSize.isAccessibilitySize ? 260 : 160 }
@@ -111,8 +111,10 @@ struct AurralArtistSections: View {
             } label: {
                 catalogLabel(style: style, title: title, subtitle: metadata, inLibrary: inLibrary, cover: cover)
             }
-            if let album = libraryAlbum, let monitored = album.monitored, canMonitor {
-                Button { toggle(album) } label: {
+            let monitoring = availability.albumMonitoring(releaseID: source.releaseID, libraryAlbum: libraryAlbum)
+            if canMonitor && (monitoring != nil || (canRequestAlbums && source.releaseID != nil)) {
+                let monitored = monitoring?.monitored == true
+                Button { toggle(source, monitoring) } label: {
                     Label(monitored ? "Stop monitoring" : "Monitor", systemImage: monitored ? "bookmark.fill" : "bookmark")
                         .labelStyle(.iconOnly)
                         .font(.body.weight(.medium))
@@ -121,6 +123,8 @@ struct AurralArtistSections: View {
                         .contentShape(Rectangle())
                 }
                 .accessibilityHint(Text(verbatim: title))
+                .accessibilityAddTraits(monitored ? .isSelected : [])
+                .accessibilityIdentifier("aurral.album-monitor.\(source.releaseID ?? libraryAlbum?.id ?? title)")
                 .disabled(pending)
             }
         }

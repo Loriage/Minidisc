@@ -269,9 +269,40 @@ actor AurralClient {
         }
     }
 
-    func requestAlbum(id: String, title: String, artistMbid: String, artistName: String) async throws {
+    @discardableResult
+    func requestAlbum(id: String, title: String, artistMbid: String, artistName: String) async throws -> String? {
+        struct Response: Decodable {
+            struct Album: Decodable { let id: String }
+            let album: Album?
+        }
         let payload = ["albumMbid": id, "albumName": title, "artistMbid": artistMbid, "artistName": artistName]
-        _ = try await data(["library", "albums", "request"], method: "POST", body: JSONEncoder().encode(payload))
+        let response = try await data(["library", "albums", "request"], method: "POST", body: JSONEncoder().encode(payload))
+        return (try? JSONDecoder().decode(Response.self, from: response))?.album?.id
+    }
+
+    func monitorCatalogAlbum(_ source: AurralAlbumSource) async throws -> String {
+        guard let id = source.releaseID else { throw URLError(.cannotParseResponse) }
+        let key = id.lowercased()
+        if let match = try await albumLibraryMatches([id])[key] {
+            if match.monitored != true { try await setAlbumMonitoring(true, id: match.libraryAlbumId) }
+            return match.libraryAlbumId
+        }
+
+        var credit = source.credit
+        var title = source.title
+        if title == nil || credit?.artist?.id == nil || (credit?.name ?? credit?.artist?.name) == nil {
+            let release = try await releaseGroup(id: id)
+            credit = release.credits?.first
+            title = release.title
+        }
+        guard let title, let artistID = credit?.artist?.id, let artistName = credit?.name ?? credit?.artist?.name else {
+            throw URLError(.cannotParseResponse)
+        }
+        if let createdID = try await requestAlbum(id: id, title: title, artistMbid: artistID, artistName: artistName) {
+            return createdID
+        }
+        guard let created = try await albumLibraryMatches([id])[key] else { throw URLError(.cannotParseResponse) }
+        return created.libraryAlbumId
     }
 
     func libraryArtist(mbid: String) async throws -> AurralArtist? {

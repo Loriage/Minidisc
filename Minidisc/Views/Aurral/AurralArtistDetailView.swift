@@ -85,8 +85,8 @@ struct AurralArtistDetailView: View {
                 AurralArtistSections(name: artist.artistName, catalog: catalog, playlists: playlists,
                                      library: albums ?? [], availability: availability, client: client,
                                      canRequestAlbums: user.canRequestAlbums, canMonitor: user.canChangeMonitoring,
-                                     pending: pending) { album in
-                    Task { await toggle(album.id, to: album.monitored != true) }
+                                     pending: pending) { source, monitoring in
+                    Task { await toggle(source, monitoring: monitoring) }
                 }
                 if albums?.isEmpty == true && (mbid == nil || catalog?.isEmpty == true) && playlists.isEmpty && playlistsError == nil {
                     ContentUnavailableView("No results", systemImage: "music.mic")
@@ -242,14 +242,24 @@ struct AurralArtistDetailView: View {
         Task { await load() }
     }
 
-    private func toggle(_ id: String, to value: Bool) async {
-        guard !pending else { return }
+    private func toggle(_ source: AurralAlbumSource, monitoring: AurralLibraryAvailability.Monitoring?) async {
+        guard user.canChangeMonitoring, !pending else { return }
         pending = true
         defer { pending = false }
         do {
-            try await client.setAlbumMonitoring(value, id: id)
+            let enabled = monitoring?.monitored != true
+            let id: String
+            if let monitoring {
+                id = monitoring.libraryID
+                try await client.setAlbumMonitoring(enabled, id: id)
+            } else {
+                guard user.canRequestAlbums else { return }
+                id = try await client.monitorCatalogAlbum(source)
+            }
             loadRevision += 1
-            if let index = albums?.firstIndex(where: { $0.id == id }) { albums?[index].monitored = value }
+            if let index = albums?.firstIndex(where: { $0.id == id }) { albums?[index].monitored = enabled }
+            availability.didSetMonitoring(enabled, libraryID: id, releaseID: source.releaseID)
+            notifyChange()
         } catch { actionError = error.localizedDescription }
     }
 

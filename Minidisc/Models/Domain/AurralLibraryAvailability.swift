@@ -6,6 +6,7 @@ nonisolated struct AurralAlbumMatch: Decodable, Sendable {
     let status: String
     let managed: Bool
     let ownedTrackMbids: [String]?
+    let monitored: Bool?
 }
 
 nonisolated struct AurralAvailableTrack: Decodable, Sendable {
@@ -18,22 +19,45 @@ nonisolated struct AurralAvailableTrack: Decodable, Sendable {
 
 @Observable
 final class AurralLibraryAvailability {
+    struct Monitoring {
+        let libraryID: String
+        let monitored: Bool
+    }
+
     private var albums: [String: AurralAlbumMatch] = [:]
+    private var monitoring: [String: Monitoring] = [:]
+    @ObservationIgnored private var monitoringRevision = 0
     private var recordingIDs: Set<String> = []
     private var playableIDs: Set<String> = []
     private var tracksByTitle: [String: [AurralAvailableTrack]] = [:]
 
     func loadAlbums(_ ids: [String], client: AurralClient) async {
+        let revision = monitoringRevision
         guard let matches = try? await client.albumLibraryMatches(ids), !Task.isCancelled else { return }
-        updateAlbums(ids, with: matches)
-    }
-
-    func updateAlbums(_ ids: [String], with matches: [String: AurralAlbumMatch]) {
         for id in ids {
             let key = id.lowercased()
-            albums[key] = matches[key]
+            let match = matches[key]
+            albums[key] = match
+            if revision == monitoringRevision || monitoring[key] == nil {
+                monitoring[key] = match.flatMap { album in
+                    album.monitored.map { Monitoring(libraryID: album.libraryAlbumId, monitored: $0) }
+                }
+            }
         }
         recordingIDs = Set(albums.values.flatMap { ($0.ownedTrackMbids ?? []).map { $0.lowercased() } })
+    }
+
+    func albumMonitoring(releaseID: String?, libraryAlbum: AurralLibraryAlbum?) -> Monitoring? {
+        if let releaseID, let state = monitoring[releaseID.lowercased()] { return state }
+        guard let libraryAlbum, let monitored = libraryAlbum.monitored else { return nil }
+        return Monitoring(libraryID: libraryAlbum.id, monitored: monitored)
+    }
+
+    func didSetMonitoring(_ enabled: Bool, libraryID: String, releaseID: String?) {
+        monitoringRevision += 1
+        if let releaseID {
+            monitoring[releaseID.lowercased()] = Monitoring(libraryID: libraryID, monitored: enabled)
+        }
     }
 
     func updateTracks(_ tracks: [AurralAvailableTrack]) {

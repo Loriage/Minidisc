@@ -127,6 +127,30 @@ struct AurralClientTests {
                                    artistMbid: try #require(credit.artist?.id), artistName: try #require(credit.name))
     }
 
+    @Test func catalogBookmarkCreatesAMissingReleaseAndCanThenTurnItOff() async throws {
+        let api = client()
+        let album = AurralAlbumSource.catalog(id: "soundtrack", title: "Soundtrack", cover: nil)
+        let availability = AurralLibraryAvailability()
+        await availability.loadAlbums(["soundtrack"], client: api)
+        #expect(availability.albumMonitoring(releaseID: album.releaseID, libraryAlbum: nil) == nil)
+
+        let id = try await api.monitorCatalogAlbum(album)
+        #expect(id == "241")
+        availability.didSetMonitoring(true, libraryID: id, releaseID: album.releaseID)
+        let state = try #require(availability.albumMonitoring(releaseID: album.releaseID, libraryAlbum: nil))
+        #expect(state.monitored)
+        #expect(availability.albumIsAvailable("soundtrack") != true)
+        try await api.setAlbumMonitoring(false, id: state.libraryID)
+        availability.didSetMonitoring(false, libraryID: id, releaseID: album.releaseID)
+        #expect(availability.albumMonitoring(releaseID: album.releaseID, libraryAlbum: nil)?.monitored == false)
+    }
+
+    @Test func catalogBookmarkReusesLibraryAlbumOnAnotherArtistsPage() async throws {
+        let api = client()
+        let album = AurralAlbumSource.catalog(id: "pending", title: "Compilation", cover: nil)
+        #expect(try await api.monitorCatalogAlbum(album) == "77")
+    }
+
     @Test func libraryAlbumUsesItsLocalIDAndChecksExistingDownloads() async throws {
         let api = client()
         let album = try #require(try await api.albums(for: "52").first)
@@ -231,7 +255,9 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
         case ("GET", "/aurral/api/library/albums/77/status"):
             return (200, #"{"status":"downloading"}"#)
         case ("POST", "/aurral/api/library/albums/request") where body == ["albumMbid":"soundtrack","albumName":"Soundtrack","artistMbid":"various","artistName":"Various Artists"]:
-            return (201, "{}")
+            return (201, #"{"album":{"id":"241","monitored":true}}"#)
+        case ("PUT", "/aurral/api/library/albums/241") where body == ["monitored":false]: return (200, "{}")
+        case ("PUT", "/aurral/api/library/albums/77") where body == ["monitored":true]: return (200, "{}")
         case ("GET", "/aurral/api/library/artists"):
             return (200, #"[{"id":"52","artistName":"Artist","monitored":true,"statistics":{"albumCount":2}}]"#)
         case ("GET", "/aurral/api/library/albums") where url.query == "artistId=52":

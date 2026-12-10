@@ -137,6 +137,34 @@ struct AurralClientTests {
         #expect(try await api.albumRequestState(releaseID: "pending") == .requested)
     }
 
+    @Test func artistBadgesReflectAvailableFilesIndependentlyOfMonitoring() async throws {
+        let api = client()
+        let availability = AurralLibraryAvailability()
+        await availability.loadAlbums(["PRESENT", "present", "pending", "absent"], client: api)
+        availability.updateTracks(try await api.availableTracks(forArtist: "strokes"))
+        #expect(availability.albumIsAvailable("Present") == true)
+        #expect(availability.albumIsAvailable("pending") == false)
+        #expect(availability.albumIsAvailable("absent") == nil)
+        #expect(availability.hasArtistTracks)
+
+        func song(_ recordingID: String?, _ album: String = "Angles") -> AurralArtistCatalog.Track {
+            .init(id: "song", title: "Machu Picchu", album: album, albumMbid: nil,
+                  trackMbid: recordingID, artworkUrl: nil, durationMS: nil)
+        }
+        #expect(availability.hasTrack(song("PARTIAL-TRACK"), artist: "The Strokes"))
+        #expect(availability.hasTrack(song("queue-track"), artist: "The Strokes"))
+        #expect(availability.hasTrack(song(nil), artist: "The Strokes"))
+        #expect(!availability.hasTrack(song("different-recording"), artist: "The Strokes"))
+        #expect(!availability.hasTrack(song(nil, "Live"), artist: "The Strokes"))
+        #expect(!availability.hasTrack(song(nil), artist: "Different artist"))
+    }
+
+    @Test func largeDiscographiesLookUpEveryReleaseWithinTheBatchLimit() async throws {
+        let ids = (0...100).map { String(format: "release-%03d", $0) }
+        let matches = try await client().albumLibraryMatches(ids + [ids[0].uppercased(), ""])
+        #expect(Set(matches.keys) == Set(ids))
+    }
+
     @Test func deniedRequestSurfacesTheServerMessage() async throws {
         do {
             try await client().deleteFlow(id: "other")
@@ -182,8 +210,19 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
             return (200, #"[{"title":"Opening","trackNumber":1,"discNumber":1,"length":61000},{"title":"Closing","trackNumber":1,"discNumber":2}]"#)
         case ("GET", "/aurral/api/library/tracks") where url.query == "albumId=9":
             return (200, #"[{"id":"23","title":"Local track","trackNumber":1,"discNumber":1}]"#)
+        case ("GET", "/aurral/api/library/artists/strokes/queue"):
+            return (200, #"{"tracks":[{"title":"Machu Picchu","artist":"The Strokes","album":"Angles","trackMbid":"queue-track"}]}"#)
         case ("POST", "/aurral/api/library/albums/lookup/batch"):
             switch body["mbids"] as? [String] {
+            case ["absent", "pending", "present"]:
+                return (200, #"{"present":{"libraryAlbumId":"9","managed":false,"status":"available"},"pending":{"libraryAlbumId":"77","managed":true,"status":"partial","ownedTrackMbids":["partial-track"]}}"#)
+            case let ids? where !ids.isEmpty && ids.count <= 100 && Set(ids).count == ids.count
+                && ids.allSatisfy({ $0.hasPrefix("release-") }):
+                let albums = Dictionary(uniqueKeysWithValues: ids.map {
+                    ($0, ["libraryAlbumId": $0, "managed": false, "status": "available"] as [String: Any])
+                })
+                let json = try? JSONSerialization.data(withJSONObject: albums)
+                return (200, json.flatMap { String(data: $0, encoding: .utf8) } ?? "{}")
             case ["soundtrack"]: return (200, "{}")
             case ["present"]: return (200, #"{"present":{"libraryAlbumId":"9","managed":false,"status":"available"}}"#)
             case ["pending"]: return (200, #"{"pending":{"libraryAlbumId":"77","managed":true,"status":"partial"}}"#)

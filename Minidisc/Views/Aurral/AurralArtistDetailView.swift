@@ -9,6 +9,7 @@ struct AurralArtistDetailView: View {
     @Environment(\.appContainer) private var container
     @State private var albums: [AurralLibraryAlbum]?
     @State private var catalog: AurralArtistCatalog?
+    @State private var availability = AurralLibraryAvailability()
     @State private var playlists: [AurralArtistPlaylist] = []
     @State private var catalogError: String?
     @State private var playlistsError: String?
@@ -27,7 +28,8 @@ struct AurralArtistDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: MinidiscSpacing.l) {
                 ArtistDiscographyHeader(name: artist.artistName, monitored: isMonitored,
-                                        albumCount: catalog?.releases(in: .albums).count ?? (mbid == nil ? artist.statistics?.albumCount ?? albums?.count : nil)) {
+                                        albumCount: catalog?.releases(in: .albums).count ?? (mbid == nil ? artist.statistics?.albumCount ?? albums?.count : nil),
+                                        inLibrary: availability.hasArtistTracks || albums?.contains { ($0.statistics?.trackFileCount ?? 0) > 0 } == true) {
                     AurralArtistArtwork(artist: artist, client: client)
                 }
                 .padding(.horizontal, MinidiscSpacing.l)
@@ -81,7 +83,8 @@ struct AurralArtistDetailView: View {
                     ProgressView().frame(maxWidth: .infinity)
                 }
                 AurralArtistSections(name: artist.artistName, catalog: catalog, playlists: playlists,
-                                     library: albums ?? [], client: client, canRequestAlbums: user.canRequestAlbums, canMonitor: user.canChangeMonitoring,
+                                     library: albums ?? [], availability: availability, client: client,
+                                     canRequestAlbums: user.canRequestAlbums, canMonitor: user.canChangeMonitoring,
                                      pending: pending) { album in
                     Task { await toggle(album.id, to: album.monitored != true) }
                 }
@@ -145,7 +148,14 @@ struct AurralArtistDetailView: View {
         async let details: Void = loadCatalog()
         async let featuring: Void = loadPlaylists()
         async let status: Void = loadArtistMonitoring()
-        _ = await (owned, details, featuring, status)
+        async let tracks: Void = loadAvailableTracks()
+        _ = await (owned, details, featuring, status, tracks)
+    }
+
+    private func loadAvailableTracks() async {
+        let id = mbid ?? artist.id
+        guard let tracks = try? await client.availableTracks(forArtist: id), !Task.isCancelled else { return }
+        availability.updateTracks(tracks)
     }
 
     private func loadCatalog() async {
@@ -166,6 +176,10 @@ struct AurralArtistDetailView: View {
                 catalog?.similar = artists
             }
         } catch { if !Task.isCancelled { catalogError = error.localizedDescription } }
+        if let catalog, !Task.isCancelled {
+            let ids = (catalog.releases + catalog.appearances).map(\.id) + catalog.topTracks.compactMap(\.albumMbid)
+            await availability.loadAlbums(ids, client: client)
+        }
     }
 
     private func loadPlaylists() async {

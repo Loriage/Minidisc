@@ -348,13 +348,29 @@ actor AurralClient {
         return try await decoder.decode([AurralAlbumTrack].self, from: data(["artists", "release-group", id, "tracks"]))
     }
 
+    func albumLibraryMatches(_ releaseIDs: [String]) async throws -> [String: AurralAlbumMatch] {
+        let ids = Set(releaseIDs.filter { !$0.isEmpty }.map { $0.lowercased() }).sorted()
+        var matches: [String: AurralAlbumMatch] = [:]
+        for start in stride(from: 0, to: ids.count, by: 100) {
+            try Task.checkCancellation()
+            let batch = Array(ids[start..<min(start + 100, ids.count)])
+            let body = try JSONEncoder().encode(["mbids": batch])
+            let result = try await JSONDecoder().decode([String: AurralAlbumMatch].self,
+                from: data(["library", "albums", "lookup", "batch"], method: "POST", body: body))
+            for (id, match) in result { matches[id.lowercased()] = match }
+        }
+        return matches
+    }
+
+    func availableTracks(forArtist id: String) async throws -> [AurralAvailableTrack] {
+        struct Response: Decodable { let tracks: [AurralAvailableTrack] }
+        return try await JSONDecoder().decode(Response.self, from: data(["library", "artists", id, "queue"])).tracks
+    }
+
     func albumRequestState(releaseID: String) async throws -> AurralAlbumRequestState {
-        struct Match: Decodable { let libraryAlbumId: String; let status: String; let managed: Bool }
         struct Activity: Decodable { let status: String }
-        let body = try JSONEncoder().encode(["mbids": [releaseID]])
-        let matches = try await JSONDecoder().decode([String: Match].self,
-            from: data(["library", "albums", "lookup", "batch"], method: "POST", body: body))
-        guard let album = matches[releaseID] else { return .canRequest }
+        let matches = try await albumLibraryMatches([releaseID])
+        guard let album = matches[releaseID.lowercased()] else { return .canRequest }
         if album.status == "available" { return .inLibrary }
         guard album.managed else { return .canRequest }
         let activity = try await JSONDecoder().decode(Activity.self, from: data(["library", "albums", album.libraryAlbumId, "status"]))

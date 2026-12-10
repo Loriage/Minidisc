@@ -5,6 +5,7 @@ struct AurralArtistSections: View {
     let catalog: AurralArtistCatalog?
     let playlists: [AurralArtistPlaylist]
     let library: [AurralLibraryAlbum]
+    let availability: AurralLibraryAvailability
     let client: AurralClient
     let canRequestAlbums: Bool
     let canMonitor: Bool
@@ -25,7 +26,8 @@ struct AurralArtistSections: View {
 
         if let catalog {
             shelf(.init("Popular", table: "Aurral"), items: catalog.topTracks, style: .rows) { track, style in
-                let card = catalogLabel(style: style, title: track.title, subtitle: trackSubtitle(track)) {
+                let card = catalogLabel(style: style, title: track.title, subtitle: trackSubtitle(track),
+                                        inLibrary: availability.hasTrack(track, artist: name)) {
                     AurralCatalogArtwork(source: track.artworkUrl, symbol: "music.note", client: client)
                 }
                 if let album = track.albumMbid {
@@ -41,7 +43,7 @@ struct AurralArtistSections: View {
         releases(.init("Compilations", table: "Aurral"), compilations, library: byRelease)
         shelf("Library", items: unmatched, style: .rows) { album, style in
             releaseCard(style: style, title: album.albumName, subtitle: album.releaseDate.map { String($0.prefix(4)) },
-                        source: .library(album), libraryAlbum: album) {
+                        source: .library(album), libraryAlbum: album, inLibrary: album.isComplete) {
                 AurralAlbumArtwork(albumID: album.id, client: client)
             }
         }
@@ -78,6 +80,7 @@ struct AurralArtistSections: View {
         let next: AurralNextCatalogPage<AurralReleaseGroup>? = mbid.map { id in
             { items in
                 let page = try await client.moreAppearances(mbid: id, excluding: items.map(\.id))
+                await availability.loadAlbums(page.items.map(\.id), client: client)
                 return (page.items, page.hasMore)
             }
         }
@@ -85,7 +88,7 @@ struct AurralArtistSections: View {
             let owned = library[release.id.lowercased()]
             releaseCard(style: style, title: release.title, subtitle: showArtist ? release.credits?.first?.name ?? release.year : release.year,
                         source: .catalog(id: release.id, title: release.title, cover: release.coverUrl, credit: release.credits?.first),
-                        libraryAlbum: owned) {
+                        libraryAlbum: owned, inLibrary: availability.albumIsAvailable(release.id) ?? owned?.isComplete ?? false) {
                 if release.coverUrl == nil, let owned {
                     AurralAlbumArtwork(albumID: owned.id, client: client)
                 } else {
@@ -96,7 +99,8 @@ struct AurralArtistSections: View {
     }
 
     private func releaseCard<Cover: View>(style: AurralShelfStyle, title: String, subtitle: String?, source: AurralAlbumSource,
-                                          libraryAlbum: AurralLibraryAlbum?, @ViewBuilder cover: @escaping () -> Cover) -> some View {
+                                          libraryAlbum: AurralLibraryAlbum?, inLibrary: Bool,
+                                          @ViewBuilder cover: @escaping () -> Cover) -> some View {
         let progress = libraryAlbum?.trackProgress.map { String(localized: "\($0) tracks") }
         let metadata = [subtitle, progress].compactMap { $0 }.joined(separator: " · ")
         let layout = style == .covers ? AnyLayout(VStackLayout(alignment: .leading, spacing: MinidiscSpacing.xs))
@@ -105,7 +109,7 @@ struct AurralArtistSections: View {
             NavigationLink {
                 AurralAlbumDetailView(source: source, client: client, canRequest: canRequestAlbums)
             } label: {
-                catalogLabel(style: style, title: title, subtitle: metadata, cover: cover)
+                catalogLabel(style: style, title: title, subtitle: metadata, inLibrary: inLibrary, cover: cover)
             }
             if let album = libraryAlbum, let monitored = album.monitored, canMonitor {
                 Button { toggle(album) } label: {
@@ -123,12 +127,12 @@ struct AurralArtistSections: View {
     }
 
     @ViewBuilder
-    private func catalogLabel<Cover: View>(style: AurralShelfStyle, title: String, subtitle: String?,
+    private func catalogLabel<Cover: View>(style: AurralShelfStyle, title: String, subtitle: String?, inLibrary: Bool,
                                           @ViewBuilder cover: @escaping () -> Cover) -> some View {
         if style == .covers {
-            AurralCatalogCell(grid: true, name: title, detail: subtitle, cover: cover)
+            AurralCatalogCell(grid: true, name: title, detail: subtitle, inLibrary: inLibrary, cover: cover)
         } else {
-            MinidiscShelfRowLabel(title: title, subtitle: subtitle, cover: cover)
+            MinidiscShelfRowLabel(title: title, subtitle: subtitle, inLibrary: inLibrary, cover: cover)
         }
     }
 

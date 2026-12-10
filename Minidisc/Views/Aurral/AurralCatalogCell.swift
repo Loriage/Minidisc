@@ -13,6 +13,7 @@ struct AurralCatalogCell<Cover: View>: View {
     let grid: Bool
     let name: String
     let detail: String?
+    var inLibrary = false
     @ViewBuilder let cover: () -> Cover
 
     var body: some View {
@@ -21,12 +22,12 @@ struct AurralCatalogCell<Cover: View>: View {
                 Color.clear.aspectRatio(1, contentMode: .fit)
                     .overlay { cover() }
                     .clipShape(RoundedRectangle(cornerRadius: MinidiscCornerRadius.standard))
-                CoverCardMetadata(title: name, subtitle: detail)
+                CoverCardMetadata(title: name, subtitle: detail, inLibrary: inLibrary)
             }
         } else {
             HStack(spacing: MinidiscSpacing.m) {
                 cover().frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 8))
-                CoverCardMetadata(title: name, subtitle: detail)
+                CoverCardMetadata(title: name, subtitle: detail, inLibrary: inLibrary)
             }
             .contentShape(Rectangle())
         }

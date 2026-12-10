@@ -33,6 +33,7 @@ private let shelfRowArtworkSize: CGFloat = 52
 struct MinidiscShelfRowLabel<Cover: View>: View {
     let title: String
     let subtitle: String?
+    var inLibrary = false
     @ViewBuilder let cover: () -> Cover
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -43,7 +44,7 @@ struct MinidiscShelfRowLabel<Cover: View>: View {
                 .frame(width: shelfRowArtworkSize, height: shelfRowArtworkSize)
                 .minidiscCoverStyle(cornerRadius: MinidiscCornerRadius.standard)
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title).font(.minidiscCellTitle)
+                LibraryPresenceTitle(title: title, inLibrary: inLibrary).font(.minidiscCellTitle)
                 if let subtitle, !subtitle.isEmpty {
                     Text(verbatim: subtitle).font(.minidiscCellSubtitle).foregroundStyle(.secondary)
                 }

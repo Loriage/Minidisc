@@ -4,6 +4,7 @@ struct ArtistDiscographyHeader<Cover: View>: View {
     let name: String
     let monitored: Bool?
     let albumCount: Int?
+    var inLibrary = false
     @ViewBuilder let cover: () -> Cover
 
     var body: some View {
@@ -12,7 +13,7 @@ struct ArtistDiscographyHeader<Cover: View>: View {
                 .frame(width: 120, height: 120)
                 .clipShape(RoundedRectangle(cornerRadius: MinidiscCornerRadius.standard))
             VStack(alignment: .leading, spacing: MinidiscSpacing.xs) {
-                Text(verbatim: name).font(.minidiscDetailTitle).lineLimit(3)
+                LibraryPresenceTitle(title: name, inLibrary: inLibrary).font(.minidiscDetailTitle).lineLimit(3)
                 if let monitored {
                     Label(monitored ? "Monitored" : "Not monitored",
                           systemImage: monitored ? "bookmark.fill" : "bookmark")

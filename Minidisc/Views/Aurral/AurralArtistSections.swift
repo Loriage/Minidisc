@@ -7,26 +7,32 @@ struct AurralArtistSections: View {
     let discography: AurralArtistDiscography
     let availability: AurralLibraryAvailability
     let client: AurralClient
+    let trackAvailabilityLoaded: Bool
     let canRequestAlbums: Bool
     let canMonitor: Bool
     let pending: Bool
     let toggle: (AurralAlbumSource, AurralLibraryAvailability.Monitoring?) -> Void
 
+    @Environment(\.appContainer) private var container
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var side: CGFloat { dynamicTypeSize.isAccessibilitySize ? 260 : 160 }
 
     var body: some View {
         if let catalog {
             shelf(.init("Popular", table: "Aurral"), items: catalog.topTracks) { track, style in
-                let card = catalogLabel(style: style, title: track.title, subtitle: trackSubtitle(track),
-                                        inLibrary: availability.hasTrack(track, artist: name)) {
+                let source = availability.source(for: track, artist: name)
+                let card = catalogLabel(style: style, title: track.title, subtitle: trackSubtitle(track), inLibrary: source != nil) {
                     AurralCatalogArtwork(source: track.artworkUrl, symbol: "music.note", client: client)
                 }
-                if let album = track.albumMbid {
+                if let source {
+                    Button { Task { await play(track, from: source) } } label: { card }
+                        .accessibilityHint(Text("Play"))
+                } else if let album = track.albumMbid, !album.isEmpty {
                     NavigationLink {
                         AurralAlbumDetailView(source: .catalog(id: album, title: track.album, cover: track.artworkUrl),
                                               client: client, canRequest: canRequestAlbums, selectedTrackID: track.trackMbid)
                     } label: { card }
+                    .disabled(!trackAvailabilityLoaded)
                 } else { card }
             }
         }
@@ -69,6 +75,17 @@ struct AurralArtistSections: View {
         if let catalog { tags(catalog.genres) }
     }
 
+    private func play(_ track: AurralArtistCatalog.Track, from source: AurralTrackSource) async {
+        guard let container else { return }
+        do {
+            try await container.playerService.play(preparingQueue: { [client, name] in
+                try await client.playbackQueue(for: track, artist: name, source: source)
+            })
+        } catch {
+            if !UserFacingError.isCancellation(error) { container.toastService.showError(UserFacingError.from(error).displayMessage) }
+        }
+    }
+
     private func appearances(_ catalog: AurralArtistCatalog) -> some View {
         let mbid = catalog.hasMoreAppearances == true ? catalog.id : nil
         let next: AurralNextCatalogPage<AurralReleaseGroup>? = mbid.map { id in
@@ -86,7 +103,8 @@ struct AurralArtistSections: View {
     private func catalogRelease(_ release: AurralReleaseGroup, album: AurralLibraryAlbum?,
                                 style: AurralShelfStyle, showArtist: Bool = false) -> some View {
         releaseCard(style: style, title: release.title, subtitle: showArtist ? release.credits?.first?.name ?? release.year : release.year,
-                    source: .catalog(id: release.id, title: release.title, cover: release.coverUrl, credit: release.credits?.first),
+                    source: .catalog(id: release.id, title: release.title, cover: release.coverUrl,
+                                     credit: release.credits?.first, releaseType: album?.releaseType ?? release.type),
                     libraryAlbum: album, inLibrary: availability.releaseIsComplete(releaseID: release.id, album: album)) {
             if release.coverUrl == nil, let album {
                 AurralAlbumArtwork(albumID: album.id, client: client)

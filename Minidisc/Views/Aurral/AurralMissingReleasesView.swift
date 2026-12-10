@@ -36,7 +36,7 @@ struct AurralMissingReleasesView: View {
         .navigationBarTitleDisplayModeInline()
         .disabled(sending)
         .task { await load() }
-        .alert(Text("Request an album", tableName: "Aurral"), isPresented: Binding(
+        .alert(Text(AurralReleaseGroup.requestTitle(for: selected?.type)), isPresented: Binding(
             get: { selected != nil }, set: { if !$0 { selected = nil } }
         ), presenting: selected) { release in
             Button("Cancel", role: .cancel) {}

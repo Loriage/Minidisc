@@ -40,8 +40,13 @@ nonisolated struct AurralLibraryAlbumPage: Decodable {
                 }
             }
 
+            var primaryType: String? {
+                [albumType, releaseType, tags?.releaseType].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .first { !$0.isEmpty }
+            }
+
             var category: AurralReleaseGroup.Category? {
-                guard let type = [albumType, releaseType, tags?.releaseType].compactMap({ $0 }).first(where: { !$0.isEmpty }) else { return nil }
+                guard let type = primaryType else { return nil }
                 switch type.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
                 case "single", "ep": return .singles
                 default: return .albums
@@ -53,7 +58,7 @@ nonisolated struct AurralLibraryAlbumPage: Decodable {
             AurralLibraryAlbum(id: String(id), albumName: title, artistMbid: artist.mbid, artistName: albumArtist ?? artist.artistName,
                                mbid: mbid, releaseGroupMbid: releaseGroupMbid, monitored: monitored, releaseDate: releaseDate,
                                statistics: .init(trackCount: trackCount, trackFileCount: availableTrackCount), available: available,
-                               trackListComplete: metadata?.trackListComplete, libraryCategory: metadata?.category)
+                               trackListComplete: metadata?.trackListComplete, libraryCategory: metadata?.category, releaseType: metadata?.primaryType)
         }
     }
 }

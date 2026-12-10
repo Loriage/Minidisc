@@ -465,22 +465,38 @@ actor AurralClient {
         let ordered = files.sorted {
             ($0.discNumber ?? 1, $0.trackNumber ?? 0) < ($1.discNumber ?? 1, $1.trackNumber ?? 0)
         }
-        let songs = ordered.compactMap { file -> DisplayableSong? in
-            guard let album = Int(albumID), let path = file.streamPath,
-                  let id = Int(path.split(separator: "/").last ?? ""),
-                  path == "/library/file-stream/\(album)/\(id)" else { return nil }
-            let reference = AurralFileReference(scope: playbackScope, albumID: album, trackID: id)
-            let details = file.mbid.flatMap { credits[$0] }
-            return DisplayableSong(id: reference.id, title: file.title, artist: file.artistNames ?? details?.artistNames ?? artist,
-                albumId: nil, albumName: title, artistId: nil, genre: nil,
-                duration: Double(file.length ?? details?.length ?? 0) / 1000, discNumber: file.discNumber,
-                trackNumber: file.trackNumber, isDownloaded: false, coverArtId: reference.albumKey,
-                audioFormat: file.streamFormat?.uppercased(), replayGainTrackGain: nil, replayGainTrackPeak: nil,
-                replayGainAlbumGain: nil, replayGainAlbumPeak: nil, replayGainBaseGain: nil, replayGainFallbackGain: nil,
-                aurralFile: reference)
+        let songs = ordered.compactMap { file in
+            fileSong(file, albumID: albumID, title: title, artist: artist, details: file.mbid.flatMap { credits[$0] })
         }
         guard !songs.isEmpty else { throw MinidiscError.playbackPositionUnavailable }
         return PreparedPlaybackQueue(tracks: songs, startIndex: 0)
+    }
+
+    private func fileSong(_ file: AurralAlbumTrack, albumID: String, title: String?, artist: String?,
+                          details: AurralAlbumTrack? = nil) -> DisplayableSong? {
+        guard let album = Int(albumID), let path = file.streamPath,
+              let id = Int(path.split(separator: "/").last ?? ""), path == "/library/file-stream/\(album)/\(id)" else { return nil }
+        return AurralFileReference(scope: playbackScope, albumID: album, trackID: id)
+            .song(title: file.title, artist: file.artistNames ?? details?.artistNames ?? artist, album: title,
+                  durationMS: file.length ?? details?.length, format: file.streamFormat,
+                  discNumber: file.discNumber, trackNumber: file.trackNumber)
+    }
+
+    func playbackQueue(for track: AurralArtistCatalog.Track, artist: String, source: AurralTrackSource) async throws -> PreparedPlaybackQueue {
+        let song: DisplayableSong
+        switch source {
+        case let .queued(file, albumID, trackID):
+            song = AurralFileReference(scope: playbackScope, albumID: albumID, trackID: trackID, route: .recording)
+                .song(title: file.title, artist: file.artist, album: file.album ?? track.album,
+                      durationMS: file.durationMs ?? track.durationMS, format: file.streamFormat)
+        case let .albumFile(albumID, recordingID):
+            let files = try await libraryTracks(albumID: albumID)
+            guard let match = files.lazy.filter({ $0.mbid?.lowercased() == recordingID }).compactMap({
+                self.fileSong($0, albumID: albumID, title: track.album, artist: artist)
+            }).first else { throw MinidiscError.playbackPositionUnavailable }
+            song = match
+        }
+        return PreparedPlaybackQueue(tracks: [song], startIndex: 0)
     }
 
     func stream(for file: AurralFileReference) async throws -> MediaSource {
@@ -490,7 +506,7 @@ actor AurralClient {
         case .account: token = try await authenticate().token
         case .apiKey: token = nil
         }
-        let url = baseURL.appending(path: "api/library/file-stream/\(file.albumID)/\(file.trackID)")
+        let url = baseURL.appending(path: "api/library/\(file.streamRoute.rawValue)/\(file.albumID)/\(file.trackID)")
         var request = URLRequest(url: url)
         authorize(&request, token: token)
         return .stream(url, customHeaders: request.allHTTPHeaderFields ?? [:])

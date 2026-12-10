@@ -151,11 +151,20 @@ struct AurralClientTests {
             #expect(records.count == 2)
             #expect(singles.count == 1)
             #expect(singles.first?.album?.albumName == "This Is What We Do")
+            #expect(singles.first?.album?.releaseType?.lowercased() == "ep")
             let status = AurralLibraryAvailability()
             #expect(status.monitoredCount(for: records) == 1)
             #expect(status.monitoredCount(for: singles) == 1)
             status.didSetMonitoring(false, libraryID: "2", releaseID: "00000000-0000-4000-8000-000000000002")
             #expect(status.monitoredCount(for: singles) == 0)
+        }
+    }
+
+    @Test func requestLabelUsesAurralReleaseType() {
+        #expect(AurralReleaseGroup.requestTitle(for: "Single").key == "Request single")
+        #expect(AurralReleaseGroup.requestTitle(for: " ep ").key == "Request EP")
+        for type in ["Album", "Other", nil] {
+            #expect(AurralReleaseGroup.requestTitle(for: type).key == "Request album")
         }
     }
 
@@ -249,12 +258,19 @@ struct AurralClientTests {
             .init(id: "song", title: "Machu Picchu", album: album, albumMbid: nil,
                   trackMbid: recordingID, artworkUrl: nil, durationMS: nil)
         }
-        #expect(availability.hasTrack(song("PARTIAL-TRACK"), artist: "The Strokes"))
-        #expect(availability.hasTrack(song("queue-track"), artist: "The Strokes"))
-        #expect(availability.hasTrack(song(nil), artist: "The Strokes"))
-        #expect(!availability.hasTrack(song("different-recording"), artist: "The Strokes"))
-        #expect(!availability.hasTrack(song(nil, "Live"), artist: "The Strokes"))
-        #expect(!availability.hasTrack(song(nil), artist: "Different artist"))
+        for (recording, path) in [("PARTIAL-TRACK", "file-stream/77/53"), ("queue-track", "stream/61/20")] {
+            let track = song(recording)
+            let source = try #require(availability.source(for: track, artist: "The Strokes"))
+            let queue = try await api.playbackQueue(for: track, artist: "The Strokes", source: source)
+            #expect(queue.tracks.map(\.title) == ["Machu Picchu"])
+            let reference = try #require(queue.tracks.first?.aurralFile)
+            let stream = try await api.stream(for: reference)
+            #expect(stream.url.path == "/aurral/api/library/\(path)")
+        }
+        #expect(availability.source(for: song(nil), artist: "The Strokes") != nil)
+        #expect(availability.source(for: song("different-recording"), artist: "The Strokes") == nil)
+        #expect(availability.source(for: song(nil, "Live"), artist: "The Strokes") == nil)
+        #expect(availability.source(for: song(nil), artist: "Different artist") == nil)
     }
 
     @Test func largeDiscographiesLookUpEveryReleaseWithinTheBatchLimit() async throws {
@@ -336,8 +352,10 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
             """#)
         case ("GET", "/aurral/api/library/tracks") where url.query == "albumId=9":
             return (200, #"[{"id":"23","title":"Local track","trackNumber":1,"discNumber":1}]"#)
+        case ("GET", "/aurral/api/library/tracks") where url.query == "albumId=77":
+            return (200, #"[{"title":"Other recording","mbid":"other","streamPath":"/library/file-stream/77/52"},{"title":"Machu Picchu","mbid":"partial-track","streamPath":"/library/file-stream/77/53"}]"#)
         case ("GET", "/aurral/api/library/artists/strokes/queue"):
-            return (200, #"{"tracks":[{"title":"Machu Picchu","artist":"The Strokes","album":"Angles","trackMbid":"queue-track"}]}"#)
+            return (200, #"{"tracks":[{"title":"Machu Picchu","artist":"The Strokes","album":"Angles","trackMbid":"queue-track","libraryAlbumId":61,"libraryTrackId":20,"durationMs":209000}]}"#)
         case ("POST", "/aurral/api/library/albums/lookup/batch"):
             switch body["mbids"] as? [String] {
             case ["absent", "pending", "present"]:

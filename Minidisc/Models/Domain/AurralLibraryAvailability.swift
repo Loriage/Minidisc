@@ -15,6 +15,15 @@ nonisolated struct AurralAvailableTrack: Decodable, Sendable {
     let artist: String
     let album: String?
     let albumMbid: String?
+    let libraryAlbumId: Int?
+    let libraryTrackId: Int?
+    let durationMs: Int?
+    let streamFormat: String?
+}
+
+nonisolated enum AurralTrackSource: Sendable {
+    case queued(AurralAvailableTrack, albumID: Int, trackID: Int)
+    case albumFile(albumID: String, recordingID: String)
 }
 
 @Observable
@@ -27,8 +36,8 @@ final class AurralLibraryAvailability {
     private var albums: [String: AurralAlbumMatch] = [:]
     private var monitoring: [String: Monitoring] = [:]
     @ObservationIgnored private var monitoringRevision = 0
-    private var recordingIDs: Set<String> = []
-    private var playableIDs: Set<String> = []
+    private var albumIDsByRecording: [String: String] = [:]
+    private var tracksByRecording: [String: AurralAvailableTrack] = [:]
     private var tracksByTitle: [String: [AurralAvailableTrack]] = [:]
 
     func loadAlbums(_ ids: [String], client: AurralClient) async {
@@ -44,7 +53,9 @@ final class AurralLibraryAvailability {
                 }
             }
         }
-        recordingIDs = Set(albums.values.flatMap { ($0.ownedTrackMbids ?? []).map { $0.lowercased() } })
+        albumIDsByRecording = Dictionary(albums.values.flatMap { album in
+            (album.ownedTrackMbids ?? []).map { ($0.lowercased(), album.libraryAlbumId) }
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     func albumMonitoring(releaseID: String?, libraryAlbum: AurralLibraryAlbum?) -> Monitoring? {
@@ -62,7 +73,9 @@ final class AurralLibraryAvailability {
 
     func updateTracks(_ tracks: [AurralAvailableTrack]) {
         tracksByTitle = Dictionary(grouping: tracks) { $0.title.lowercased() }
-        playableIDs = Set(tracks.compactMap { $0.trackMbid?.lowercased() })
+        tracksByRecording = Dictionary(tracks.compactMap { track in
+            track.trackMbid.map { ($0.lowercased(), track) }
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     func monitoredCount(for releases: [AurralArtistDiscography.Entry]) -> Int {
@@ -80,10 +93,9 @@ final class AurralLibraryAvailability {
         return releaseID.flatMap(albumIsAvailable) ?? false
     }
 
-    func hasTrack(_ track: AurralArtistCatalog.Track, artist: String) -> Bool {
+    func source(for track: AurralArtistCatalog.Track, artist: String) -> AurralTrackSource? {
         let id = track.trackMbid.flatMap { $0.isEmpty ? nil : $0.lowercased() }
-        if let id, recordingIDs.contains(id) || playableIDs.contains(id) { return true }
-        return tracksByTitle[track.title.lowercased()]?.contains { file in
+        let file = id.flatMap { tracksByRecording[$0] } ?? tracksByTitle[track.title.lowercased()]?.first { file in
             guard id == nil || (file.trackMbid ?? "").isEmpty,
                   file.artist.caseInsensitiveCompare(artist) == .orderedSame else { return false }
             if let albumID = file.albumMbid, let expected = track.albumMbid {
@@ -91,6 +103,19 @@ final class AurralLibraryAvailability {
             }
             guard let album = file.album, let expected = track.album, !expected.isEmpty else { return false }
             return album.caseInsensitiveCompare(expected) == .orderedSame
-        } == true
+        }
+        if let file, let albumID = file.libraryAlbumId, let trackID = file.libraryTrackId {
+            return .queued(file, albumID: albumID, trackID: trackID)
+        }
+        if let id {
+            if let album = track.albumMbid.flatMap({ albums[$0.lowercased()] }),
+               album.ownedTrackMbids?.contains(where: { $0.lowercased() == id }) == true {
+                return .albumFile(albumID: album.libraryAlbumId, recordingID: id)
+            }
+            if let albumID = albumIDsByRecording[id] {
+                return .albumFile(albumID: albumID, recordingID: id)
+            }
+        }
+        return nil
     }
 }

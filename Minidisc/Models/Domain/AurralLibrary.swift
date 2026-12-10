@@ -41,6 +41,7 @@ nonisolated struct AurralLibraryAlbum: Decodable, Identifiable, Sendable {
     let available: Bool?
     let trackListComplete: Bool?
     var libraryCategory: AurralReleaseGroup.Category?
+    var releaseType: String?
 
     var catalogIDs: Set<String> { Set([mbid, releaseGroupMbid].compactMap { $0?.lowercased() }) }
 

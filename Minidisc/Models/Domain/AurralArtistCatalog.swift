@@ -22,6 +22,14 @@ nonisolated struct AurralReleaseGroup: Decodable, Identifiable, Sendable {
 
     var year: String? { date.map { String($0.prefix(4)) } }
 
+    static func requestTitle(for type: String?) -> LocalizedStringResource {
+        switch type?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "single": .init("Request single", table: "Aurral")
+        case "ep": .init("Request EP", table: "Aurral")
+        default: .init("Request album", table: "Aurral")
+        }
+    }
+
     enum Category: String, Decodable, CaseIterable {
         case albums, singles, compilations
 

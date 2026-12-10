@@ -19,6 +19,7 @@ struct AurralAlbumDetailView: View {
     @State private var actionError: String?
 
     private var title: String { release?.title ?? source.title ?? String(localized: "Album") }
+    private var requestTitle: LocalizedStringResource { AurralReleaseGroup.requestTitle(for: source.releaseType ?? release?.type) }
     private var credit: AurralReleaseGroup.Credit? {
         if let primary = release?.credits?.first, primary.artist?.id != nil { return primary }
         return source.credit ?? release?.credits?.first
@@ -52,7 +53,7 @@ struct AurralAlbumDetailView: View {
             async let list: Void = loadTracks()
             _ = await (album, list)
         }
-        .alert(Text("Request album", tableName: "Aurral"), isPresented: $confirming) {
+        .alert(Text(requestTitle), isPresented: $confirming) {
             Button("Cancel", role: .cancel) {}
             Button { Task { await submit() } } label: { Text("Request", tableName: "Aurral") }
         } message: { Text(verbatim: title) }
@@ -91,23 +92,23 @@ struct AurralAlbumDetailView: View {
     private var albumAction: some View {
         switch requestState {
         case .inLibrary(let albumID):
-            actionButton("Play album", icon: "play.fill", busy: playing) {
+            actionButton(.init("Play album", table: "Aurral"), icon: "play.fill", busy: playing) {
                 Task { await playAlbum(albumID) }
             }
         case .requested:
             Label { Text("Request sent", tableName: "Aurral") } icon: { Image(systemName: "checkmark.circle") }
                 .foregroundStyle(.secondary)
         case .canRequest where canRequest && artistID != nil && artistName != nil:
-            actionButton("Request album", icon: "plus", busy: sending) { confirming = true }
+            actionButton(requestTitle, icon: "plus", busy: sending) { confirming = true }
         default: EmptyView()
         }
     }
 
-    private func actionButton(_ label: LocalizedStringKey, icon: String, busy: Bool, action: @escaping () -> Void) -> some View {
+    private func actionButton(_ label: LocalizedStringResource, icon: String, busy: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
                 if busy { ProgressView() } else { Image(systemName: icon) }
-                Text(label, tableName: "Aurral")
+                Text(label)
             }
             .frame(maxWidth: .infinity).padding(.vertical, MinidiscSpacing.s)
         }

@@ -11,6 +11,8 @@ struct AurralArtistDetailView: View {
     @State private var albums: [AurralLibraryAlbum]?
     @State private var catalog: AurralArtistCatalog?
     @State private var availability = AurralLibraryAvailability()
+    @State private var loadedTrackQueue = false
+    @State private var loadedAlbumMatches = false
     @State private var playlists: [AurralArtistPlaylist] = []
     @State private var catalogError: String?
     @State private var playlistsError: String?
@@ -89,6 +91,7 @@ struct AurralArtistDetailView: View {
                 }
                 AurralArtistSections(name: artist.artistName, catalog: catalog, playlists: playlists,
                                      discography: discography, availability: availability, client: client,
+                                     trackAvailabilityLoaded: loadedTrackQueue && loadedAlbumMatches,
                                      canRequestAlbums: user.canRequestAlbums, canMonitor: user.canChangeMonitoring,
                                      pending: pending) { source, monitoring in
                     Task { await toggle(source, monitoring: monitoring) }
@@ -185,12 +188,14 @@ struct AurralArtistDetailView: View {
     }
 
     private func loadAvailableTracks() async {
+        defer { if !Task.isCancelled { loadedTrackQueue = true } }
         let id = mbid ?? artist.id
         guard let tracks = try? await client.availableTracks(forArtist: id), !Task.isCancelled else { return }
         availability.updateTracks(tracks)
     }
 
     private func loadCatalog() async {
+        defer { if !Task.isCancelled { loadedAlbumMatches = true } }
         guard let mbid else { return }
         do {
             let result = try await client.artistCatalog(mbid: mbid, name: artist.artistName)

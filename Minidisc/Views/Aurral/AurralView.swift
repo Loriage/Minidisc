@@ -29,15 +29,17 @@ struct AurralView: View {
                 let index = sort == .name ? ordered.map { AlphabetScrollEntry(id: $0.id, name: $0.artistName) } : []
                 AlphabetIndexedContent(entries: index, minimumLetterCount: 5) {
                     ScrollView {
-                        if grid {
-                            LazyVGrid(columns: AurralArtwork.columns, spacing: MinidiscSpacing.l) {
-                                artistLinks(ordered)
+                        Group {
+                            if grid {
+                                LazyVGrid(columns: AurralArtwork.columns, spacing: MinidiscSpacing.l) {
+                                    artistLinks(ordered)
+                                }
+                            } else {
+                                LazyVStack(alignment: .leading, spacing: MinidiscSpacing.s) { artistLinks(ordered) }
                             }
-                        } else {
-                            LazyVStack(alignment: .leading, spacing: MinidiscSpacing.s) { artistLinks(ordered) }
                         }
+                        .padding(MinidiscSpacing.l)
                     }
-                    .contentMargins(.horizontal, MinidiscSpacing.l, for: .scrollContent)
                 }
                 .disabled(!online)
                 .safeAreaInset(edge: .top, spacing: 0) {

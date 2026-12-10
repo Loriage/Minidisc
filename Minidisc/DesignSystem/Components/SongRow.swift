@@ -262,7 +262,7 @@ private struct SongActions: View {
 
     var body: some View {
         Group {
-            if !song.isLocalFile {
+            if song.usesSubsonicID {
                 ControlGroup {
                     if song.isDownloaded {
                         Button("Downloaded", systemImage: "arrow.down.circle.fill") { }
@@ -334,7 +334,7 @@ private struct SongActions: View {
                 }
             }
 
-            if !song.isLocalFile {
+            if song.usesSubsonicID {
                 Section {
                     Button {
                         startInstantMix(from: .song(id: song.id), using: container, startingWith: song)

@@ -108,6 +108,7 @@ actor AurralClient {
     }
 
     nonisolated let baseURL: URL
+    nonisolated let playbackScope: String
     private let credential: Credential
     private let headers: [String: String]
     private let session: URLSession
@@ -119,6 +120,12 @@ actor AurralClient {
     init(baseURL: URL, credential: Credential, headers: [String: String] = [:],
          session: URLSession = URLSession(configuration: .ephemeral)) {
         self.baseURL = baseURL
+        let identity: String
+        switch credential {
+        case .account(let username, _): identity = username
+        case .apiKey(let key): identity = key
+        }
+        playbackScope = ServerLibraryScopes.key(url: baseURL.absoluteString, user: identity)
         self.credential = credential
         self.headers = headers
         self.session = session
@@ -137,11 +144,9 @@ actor AurralClient {
         var request = URLRequest(url: url, cachePolicy: cachePolicy, timeoutInterval: timeout)
         request.httpMethod = method
         request.httpBody = body
-        for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
+        authorize(&request, token: token)
         request.setValue(accept, forHTTPHeaderField: "Accept")
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
-        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-        if case .apiKey(let key) = credential { request.setValue(key, forHTTPHeaderField: "X-Api-Key") }
         let (data, response) = try await session.data(for: request, delegate: redirectPolicy)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) else {
@@ -149,6 +154,12 @@ actor AurralClient {
             throw ResponseError(status: http.statusCode, message: error?.message ?? error?.error)
         }
         return data
+    }
+
+    private func authorize(_ request: inout URLRequest, token: String?) {
+        request.allHTTPHeaderFields = headers
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if case .apiKey(let key) = credential { request.setValue(key, forHTTPHeaderField: "X-Api-Key") }
     }
 
     private func authenticate() async throws -> Login {
@@ -436,12 +447,59 @@ actor AurralClient {
     func albumTracks(for source: AurralAlbumSource) async throws -> [AurralAlbumTrack] {
         let decoder = JSONDecoder()
         if let album = source.libraryAlbum {
-            let query = [URLQueryItem(name: "albumId", value: album.id)]
-            let tracks = try await decoder.decode([AurralAlbumTrack].self, from: data(["library", "tracks"], query: query))
+            let tracks = try await libraryTracks(albumID: album.id)
             if !tracks.isEmpty { return tracks }
         }
         guard let id = source.releaseID else { return [] }
         return try await decoder.decode([AurralAlbumTrack].self, from: data(["artists", "release-group", id, "tracks"]))
+    }
+
+    private func libraryTracks(albumID: String) async throws -> [AurralAlbumTrack] {
+        try await JSONDecoder().decode([AurralAlbumTrack].self, from: data(["library", "tracks"],
+            query: [.init(name: "albumId", value: albumID)]))
+    }
+
+    func playbackQueue(albumID: String, title: String, artist: String?, metadata: [AurralAlbumTrack]) async throws -> PreparedPlaybackQueue {
+        let files = try await libraryTracks(albumID: albumID)
+        let credits = Dictionary(metadata.compactMap { track in track.mbid.map { ($0, track) } }, uniquingKeysWith: { first, _ in first })
+        let ordered = files.sorted {
+            ($0.discNumber ?? 1, $0.trackNumber ?? 0) < ($1.discNumber ?? 1, $1.trackNumber ?? 0)
+        }
+        let songs = ordered.compactMap { file -> DisplayableSong? in
+            guard let album = Int(albumID), let path = file.streamPath,
+                  let id = Int(path.split(separator: "/").last ?? ""),
+                  path == "/library/file-stream/\(album)/\(id)" else { return nil }
+            let reference = AurralFileReference(scope: playbackScope, albumID: album, trackID: id)
+            let details = file.mbid.flatMap { credits[$0] }
+            return DisplayableSong(id: reference.id, title: file.title, artist: file.artistNames ?? details?.artistNames ?? artist,
+                albumId: nil, albumName: title, artistId: nil, genre: nil,
+                duration: Double(file.length ?? details?.length ?? 0) / 1000, discNumber: file.discNumber,
+                trackNumber: file.trackNumber, isDownloaded: false, coverArtId: reference.albumKey,
+                audioFormat: file.streamFormat?.uppercased(), replayGainTrackGain: nil, replayGainTrackPeak: nil,
+                replayGainAlbumGain: nil, replayGainAlbumPeak: nil, replayGainBaseGain: nil, replayGainFallbackGain: nil,
+                aurralFile: reference)
+        }
+        guard !songs.isEmpty else { throw MinidiscError.playbackPositionUnavailable }
+        return PreparedPlaybackQueue(tracks: songs, startIndex: 0)
+    }
+
+    func stream(for file: AurralFileReference) async throws -> MediaSource {
+        guard file.scope == playbackScope else { throw URLError(.userAuthenticationRequired) }
+        let token: String?
+        switch credential {
+        case .account: token = try await authenticate().token
+        case .apiKey: token = nil
+        }
+        let url = baseURL.appending(path: "api/library/file-stream/\(file.albumID)/\(file.trackID)")
+        var request = URLRequest(url: url)
+        authorize(&request, token: token)
+        return .stream(url, customHeaders: request.allHTTPHeaderFields ?? [:])
+    }
+
+    func albumArtwork(forPlaybackID id: String) async -> Data? {
+        let prefix = "aurral:\(playbackScope):album:"
+        guard id.hasPrefix(prefix), let album = Int(id.dropFirst(prefix.count)) else { return nil }
+        return try? await albumCover(String(album))
     }
 
     func albumLibraryMatches(_ releaseIDs: [String]) async throws -> [String: AurralAlbumMatch] {
@@ -467,11 +525,11 @@ actor AurralClient {
         struct Activity: Decodable { let status: String }
         let matches = try await albumLibraryMatches([releaseID])
         guard let album = matches[releaseID.lowercased()] else { return .canRequest }
-        if album.status == "available" { return .inLibrary }
+        if album.status == "available" { return .inLibrary(albumID: album.libraryAlbumId) }
         guard album.managed else { return .canRequest }
         let activity = try await JSONDecoder().decode(Activity.self, from: data(["library", "albums", album.libraryAlbumId, "status"]))
         switch activity.status {
-        case "complete": return .inLibrary
+        case "complete": return .inLibrary(albumID: album.libraryAlbumId)
         case "queued", "downloading", "unreleased": return .requested
         default: return .canRequest
         }

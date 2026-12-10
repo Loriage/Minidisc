@@ -20,7 +20,7 @@ nonisolated enum ServerLibraryScopes {
         return Selection(id: id, data: try JSONEncoder().encode(scopes))
     }
 
-    private static func key(url: String, user: String) -> String {
+    static func key(url: String, user: String) -> String {
         var components = URLComponents(string: url.trimmingCharacters(in: .whitespacesAndNewlines))
         let scheme = components?.scheme?.lowercased()
         let host = components?.host?.lowercased()

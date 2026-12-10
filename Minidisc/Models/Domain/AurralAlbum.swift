@@ -26,10 +26,22 @@ nonisolated struct AurralAlbumTrack: Decodable, Sendable {
     let discTitle: String?
     let length: Int?
     let credits: [Credit]?
+    var streamPath: String?
+    var streamFormat: String?
 
     var artistNames: String? { credits?.map { $0.name + ($0.joinPhrase ?? "") }.joined() }
 }
 
+nonisolated struct AurralFileReference: Codable, Hashable, Sendable {
+    let scope: String
+    let albumID: Int
+    let trackID: Int
+
+    var id: String { "aurral:\(scope):track:\(trackID)" }
+    var albumKey: String { "aurral:\(scope):album:\(albumID)" }
+}
+
 nonisolated enum AurralAlbumRequestState: Equatable, Sendable {
-    case canRequest, inLibrary, requested
+    case canRequest, requested
+    case inLibrary(albumID: String)
 }

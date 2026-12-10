@@ -72,13 +72,13 @@ struct FullPlayerView: View {
                     await vm.updateColors(for: themeCoverId, colorExtractor: colorExtractor, container: container, reduceMotion: reduceMotion)
                 }
                 .task(id: lyricsLoadKey) {
-                    if playerState.currentTrack?.isLocalFile == true {
+                    if playerState.currentTrack?.usesSubsonicID == false {
                         showLyrics = false
                         lyricsViewModel = nil
                         return
                     }
                     guard showLyrics,
-                          let track = playerState.currentTrack, !track.isLocalFile,
+                          let track = playerState.currentTrack, track.usesSubsonicID,
                           let serverId = container?.serverState.activeServer?.id,
                           let lyricsService = container?.lyricsService,
                           let playerService = container?.playerService else {
@@ -317,11 +317,11 @@ struct FullPlayerView: View {
                       label: "Repeat") {
                 Task { await container?.playerService.setRepeatMode(playerState.repeatMode.next) }
             }
-            queuePill(systemImage: "infinity", isActive: playerState.isAutoExtendEnabled && playerState.currentTrack?.isLocalFile != true,
+            queuePill(systemImage: "infinity", isActive: playerState.isAutoExtendEnabled && playerState.currentTrack?.usesSubsonicID != false,
                       label: "Auto-extend with Smart Shuffle") {
                 Task { await container?.playerService.setAutoExtendEnabled(!playerState.isAutoExtendEnabled) }
             }
-            .disabled(playerState.currentTrack?.isLocalFile == true)
+            .disabled(playerState.currentTrack?.usesSubsonicID == false)
         }
     }
 
@@ -412,7 +412,7 @@ private struct TrackInfoSection: View {
             .contentShape(Rectangle())
 
             HStack(spacing: MinidiscSpacing.s) {
-                if !playerState.isLiveStream && playerState.currentTrack?.isLocalFile != true {
+                if !playerState.isLiveStream && playerState.currentTrack?.usesSubsonicID != false {
                     Button {
                         toggleFavorite()
                     } label: {
@@ -423,13 +423,15 @@ private struct TrackInfoSection: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(playerState.currentTrack == nil || playerState.currentTrack?.isLocalFile == true)
+                    .disabled(playerState.currentTrack == nil || playerState.currentTrack?.usesSubsonicID == false)
                     .accessibilityLabel(isFavorite ? "Remove from Favorites" : "Add to Favorites")
                 }
 
                 Menu {
                     if playerState.currentTrack?.isLocalFile == true {
                         localMusicMenu
+                    } else if playerState.currentTrack?.aurralFile != nil {
+                        Button("Get Info", systemImage: "info.circle") { trackInformation = playerState.currentTrack }
                     } else if !playerState.isLiveStream {
                         ControlGroup {
                             if let track = playerState.currentTrack {
@@ -438,7 +440,7 @@ private struct TrackInfoSection: View {
                                 } label: {
                                     Label("Share", systemImage: "square.and.arrow.up.fill")
                                 }
-                                .disabled(shareRequest != nil || playerState.currentTrack?.isLocalFile == true)
+                                .disabled(shareRequest != nil || playerState.currentTrack?.usesSubsonicID == false)
                             }
 
                             if isFavorite {
@@ -474,7 +476,7 @@ private struct TrackInfoSection: View {
                                 Text(artist)
                             }
                         }
-                        .disabled(playerState.currentTrack?.artist == nil || !isOnline || playerState.currentTrack?.isLocalFile == true)
+                        .disabled(playerState.currentTrack?.artist == nil || !isOnline || playerState.currentTrack?.usesSubsonicID == false)
                         Button("Get Info", systemImage: "info.circle") {
                             trackInformation = playerState.currentTrack
                         }
@@ -483,23 +485,23 @@ private struct TrackInfoSection: View {
                         Button("Save Queue as Playlist", systemImage: "text.badge.plus") {
                             playlistAddition.present(songs: playerState.queue, createsPlaylist: true)
                         }
-                        .disabled(!isOnline || playerState.queue.isEmpty || playerState.queue.contains(where: \.isLocalFile))
+                        .disabled(!isOnline || playerState.queue.isEmpty || playerState.queue.contains { !$0.usesSubsonicID })
                         .accessibilityIdentifier("queue.savePlaylist")
                         Button("Add to Playlist...", systemImage: "music.note.list") {
                             if let track = playerState.currentTrack {
                                 playlistAddition.present(track)
                             }
                         }
-                        .disabled(!isOnline || playerState.currentTrack == nil || playerState.currentTrack?.isLocalFile == true)
+                        .disabled(!isOnline || playerState.currentTrack == nil || playerState.currentTrack?.usesSubsonicID == false)
                         Divider()
                         Button("Instant Mix", systemImage: instantMixSymbol) {
                             guard let track = playerState.currentTrack else { return }
                             startInstantMix(from: .song(id: track.id), using: container, startingWith: track)
                         }
-                        .disabled(!isOnline || playerState.currentTrack == nil || playerState.currentTrack?.isLocalFile == true)
+                        .disabled(!isOnline || playerState.currentTrack == nil || playerState.currentTrack?.usesSubsonicID == false)
                         Divider()
                     }
-                    if container?.serverState.activeServer != nil && playerState.currentTrack?.isLocalFile != true {
+                    if container?.serverState.activeServer != nil && playerState.currentTrack?.usesSubsonicID != false {
                         Button {
                             Task { await triggerSmartShuffle() }
                         } label: {
@@ -595,7 +597,7 @@ private struct TrackInfoSection: View {
     @ViewBuilder
     private func metadataSubtitle(for song: DisplayableSong?, isCurrent: Bool) -> some View {
         if let artist = song?.artist {
-            if isCurrent {
+            if isCurrent && song?.aurralFile == nil {
                 Button {
                     goToArtist()
                 } label: {
@@ -949,7 +951,7 @@ private struct BottomToolbar: View {
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Lyrics")
-                .disabled(playerState.currentTrack?.isLocalFile == true)
+                .disabled(playerState.currentTrack?.usesSubsonicID == false)
             }
 
             AirPlayRouteButton(tintColor: secondaryContentColor)

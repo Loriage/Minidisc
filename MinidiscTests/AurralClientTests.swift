@@ -208,8 +208,30 @@ struct AurralClientTests {
         let source = AurralAlbumSource.library(album)
         #expect(source.libraryAlbum?.id == "9")
         #expect(try await api.albumTracks(for: source).first?.title == "Local track")
-        #expect(try await api.albumRequestState(releaseID: "present") == .inLibrary)
+        #expect(try await api.albumRequestState(releaseID: "present") == .inLibrary(albumID: "9"))
         #expect(try await api.albumRequestState(releaseID: "pending") == .requested)
+    }
+
+    @Test func albumPlaybackUsesLibraryFilesInDiscOrder() async throws {
+        let api = client()
+        let queue = try await api.playbackQueue(albumID: "61", title: "Double album", artist: "Band", metadata: [])
+        #expect(queue.startIndex == 0)
+        #expect(queue.tracks.map(\.title) == ["Opening", "Closing"])
+        let first = try #require(queue.tracks.first)
+        #expect(first.duration == 61)
+        #expect(first.artist == "Band")
+        let reference = try #require(first.aurralFile)
+        let stream = try await api.stream(for: reference)
+        #expect(stream.url.path == "/aurral/api/library/file-stream/61/5")
+        #expect(stream.url.query == nil)
+        #expect(stream.customHeaders.first { $0.key.lowercased() == "x-api-key" }?.value == "personal")
+        let restored = try JSONDecoder().decode(DisplayableSong.self, from: JSONEncoder().encode(first))
+        #expect(restored.aurralFile == reference)
+        let account = client(account: true)
+        await #expect(throws: URLError.self) { try await account.stream(for: reference) }
+        let accountFile = AurralFileReference(scope: account.playbackScope, albumID: 61, trackID: 5)
+        let accountStream = try await account.stream(for: accountFile)
+        #expect(accountStream.customHeaders["Authorization"] == "Bearer session")
     }
 
     @Test func artistBadgesReflectAvailableFilesIndependentlyOfMonitoring() async throws {
@@ -305,6 +327,13 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
             return (200, #"{"id":"soundtrack","title":"Soundtrack","artist-credit":[{"name":"Various Artists","artist":{"id":"various"}}]}"#)
         case ("GET", "/aurral/api/artists/release-group/soundtrack/tracks"):
             return (200, #"[{"title":"Opening","trackNumber":1,"discNumber":1,"length":61000},{"title":"Closing","trackNumber":1,"discNumber":2}]"#)
+        case ("GET", "/aurral/api/library/tracks") where url.query == "albumId=61":
+            return (200, #"""
+            [{"title":"Closing","discNumber":2,"streamPath":"/library/file-stream/61/2"},
+             {"title":"Opening","discNumber":1,"length":61000,"streamPath":"/library/file-stream/61/5"},
+             {"title":"Unavailable","discNumber":1},
+             {"title":"Other album","streamPath":"/library/file-stream/77/5"}]
+            """#)
         case ("GET", "/aurral/api/library/tracks") where url.query == "albumId=9":
             return (200, #"[{"id":"23","title":"Local track","trackNumber":1,"discNumber":1}]"#)
         case ("GET", "/aurral/api/library/artists/strokes/queue"):

@@ -43,7 +43,7 @@ actor PlaybackSessionService {
     func loadRestoredSession(serverID: UUID?) -> RestoredSession? {
         guard let session = fetchSession() else { return nil }
         if let saved = session.serverId, saved != serverID,
-           !session.decodedQueue().allSatisfy(\.isLocalFile) { return nil }
+           session.decodedQueue().contains(where: \.usesSubsonicID) { return nil }
         if session.serverId == nil, let serverID {
             session.serverId = serverID
             try? modelContext.save()

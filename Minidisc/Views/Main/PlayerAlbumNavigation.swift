@@ -9,7 +9,7 @@ nonisolated struct PlayerAlbumDestination: Hashable, Sendable {
 
     init?(track: DisplayableSong?, serverID: UUID?, isLiveStream: Bool,
           isOnline: Bool, offlineAlbumIDs: Set<String>) {
-        guard !isLiveStream, let track, !track.isLocalFile,
+        guard !isLiveStream, let track, track.usesSubsonicID,
               let serverID, let albumID = track.albumId, !albumID.isEmpty,
               isOnline || offlineAlbumIDs.contains(albumID) else { return nil }
         self.serverID = serverID

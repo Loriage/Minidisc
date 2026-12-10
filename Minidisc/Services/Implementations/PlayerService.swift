@@ -163,6 +163,7 @@ actor PlayerService: PlayerServiceProtocol {
 
     private var endOfTrackEventsInProgress: Set<AudioEnginePlaybackToken> = []
     private let localMusicStore: LocalMusicStore?
+    private let aurralClient: @MainActor @Sendable () -> AurralClient?
     private var stoppedAtEndOfQueue = false
     private var isRestoringSession = false
     private var isMutedForRestore = false
@@ -273,10 +274,12 @@ actor PlayerService: PlayerServiceProtocol {
         audioSession: any AudioSessionControlling = SystemAudioSessionController(),
         audioRecoveryTiming: PlaybackAudioRecoveryTiming = PlaybackAudioRecoveryTiming(),
         localMusicStore: LocalMusicStore? = nil,
+        aurralClient: @escaping @MainActor @Sendable () -> AurralClient? = { nil },
         seekFileLoader: @escaping @Sendable (MediaSource) async throws -> MediaSource = { try await TranscodedSeekFile.prepare($0) }
     ) {
         self.seekFileLoader = seekFileLoader
         self.localMusicStore = localMusicStore
+        self.aurralClient = aurralClient
         self.state = state
         self.mediaResolver = mediaResolver
         self.serverService = serverService
@@ -441,6 +444,10 @@ actor PlayerService: PlayerServiceProtocol {
             }
             return .localFile(access)
         }
+        if let file = song.aurralFile {
+            guard let client = await aurralClient() else { throw MinidiscError.serverNotConfigured }
+            return try await client.stream(for: file)
+        }
         guard let serverId else { throw MinidiscError.serverNotConfigured }
         return try await mediaResolver.resolve(songId: song.id, serverId: serverId)
     }
@@ -538,8 +545,8 @@ actor PlayerService: PlayerServiceProtocol {
             playbackGeneration: generation,
             transportIntentGeneration: transportGeneration
         ) else { return }
-        let serverId = tracks[startIndex].isLocalFile ? nil : activeServerID
-        guard serverId != nil || tracks[startIndex].isLocalFile else {
+        let serverId = tracks[startIndex].usesSubsonicID ? activeServerID : nil
+        guard serverId != nil || !tracks[startIndex].usesSubsonicID else {
             await MainActor.run { state.playbackState = .error(.serverNotConfigured) }
             throw MinidiscError.serverNotConfigured
         }
@@ -784,7 +791,7 @@ actor PlayerService: PlayerServiceProtocol {
             playbackGeneration: generation,
             transportIntentGeneration: transportGeneration
         ) else { return }
-        if !song.isLocalFile {
+        if song.usesSubsonicID {
             playbackDiagnostics.record(.nowPlayingRequested(playbackToken))
             subsonicPlayingNowTask = Task { [libraryService] in
                 await libraryService.scrobble(songId: songId, submission: false)
@@ -1451,7 +1458,7 @@ actor PlayerService: PlayerServiceProtocol {
             return (state.isAutoExtendEnabled, state.repeatMode, state.currentRadio, remaining, Set(state.queue.map(\.id)), state.currentTrack?.id)
         }
         guard expectedQueueGeneration == queueGeneration else { return }
-        guard isEnabled, await MainActor.run(body: { state.currentTrack?.isLocalFile != true }) else { return }
+        guard isEnabled, await MainActor.run(body: { state.currentTrack?.usesSubsonicID != false }) else { return }
         guard repeatMode == .off else { return }
         guard currentRadio == nil else { return }
         guard autoExtendFetchTask == nil else { return }
@@ -2578,8 +2585,8 @@ actor PlayerService: PlayerServiceProtocol {
             playbackGeneration: generation,
             transportIntentGeneration: transportGeneration
         ) else { return }
-        let serverId = track.isLocalFile ? nil : activeServerID
-        guard serverId != nil || track.isLocalFile else {
+        let serverId = track.usesSubsonicID ? activeServerID : nil
+        guard serverId != nil || !track.usesSubsonicID else {
             Logger.player.warning("Session restore: no active server, skipping player prep")
             return
         }
@@ -2984,7 +2991,7 @@ actor PlayerService: PlayerServiceProtocol {
                 playbackState: state.playbackState,
                 position: state.position,
                 duration: state.duration,
-                serverID: serverService.state.activeServer?.id,
+                serverID: state.currentTrack?.usesSubsonicID == true ? serverService.state.activeServer?.id : nil,
                 replayGainConfig: replayGainSettings.config
             )
         }
@@ -2995,7 +3002,7 @@ actor PlayerService: PlayerServiceProtocol {
               expectedTransportGeneration == transportIntentGeneration,
               snapshot.track?.id == trackID,
               let track = snapshot.track,
-              let serverID = snapshot.serverID else { return }
+              track.aurralFile != nil || snapshot.serverID != nil else { return }
 
         switch snapshot.playbackState {
         case .playing, .error:
@@ -3014,7 +3021,9 @@ actor PlayerService: PlayerServiceProtocol {
         // A stream URL is constructed locally; resolving it again cannot detect a deleted song.
         startDiagnosticStreamProbeIfNeeded()
         // Query getSong after a real failure/stall, while keeping the current item alive.
-        let localSource = await mediaResolver.localSource(songId: trackID, serverId: serverID)
+        let localSource: MediaSource? = if let serverID = snapshot.serverID {
+            await mediaResolver.localSource(songId: trackID, serverId: serverID)
+        } else { nil }
         guard !Task.isCancelled,
               requestGeneration == networkRecoveryTaskGeneration,
               expectedPlaybackGeneration == playbackGeneration,
@@ -3023,7 +3032,8 @@ actor PlayerService: PlayerServiceProtocol {
         // waiting for a server probe, including when the cellular path has gone offline.
         guard localSource != nil || latestNetworkPathEvent.isOnline else { return }
         let availability = if localSource != nil { MediaAvailability.available }
-            else { await mediaResolver.availability(songId: trackID, serverId: serverID) }
+            else if let serverID = snapshot.serverID { await mediaResolver.availability(songId: trackID, serverId: serverID) }
+            else { MediaAvailability.unknown }
         guard !Task.isCancelled,
               requestGeneration == networkRecoveryTaskGeneration,
               pathGeneration == latestNetworkPathEvent.generation,
@@ -3082,7 +3092,7 @@ actor PlayerService: PlayerServiceProtocol {
             if let localSource {
                 freshSource = localSource
             } else {
-                freshSource = try await mediaResolver.resolve(songId: trackID, serverId: serverID)
+                freshSource = try await resolveSource(track, serverId: snapshot.serverID)
             }
         } catch {
             guard !Task.isCancelled,
@@ -3450,7 +3460,7 @@ actor PlayerService: PlayerServiceProtocol {
         ) else {
             return
         }
-        if !song.isLocalFile {
+        if song.usesSubsonicID {
             Task { [libraryService] in
                 await libraryService.scrobble(songId: songId, submission: true)
             }
@@ -3579,8 +3589,8 @@ actor PlayerService: PlayerServiceProtocol {
         let resolved: (nextSong: DisplayableSong, serverId: UUID?)? = await MainActor.run {
             guard state.queue.indices.contains(nextIndex) else { return nil }
             let next = state.queue[nextIndex]
-            let serverId = next.isLocalFile ? nil : serverService.state.activeServer?.id
-            guard next.isLocalFile || serverId != nil else { return nil }
+            let serverId = next.usesSubsonicID ? serverService.state.activeServer?.id : nil
+            guard !next.usesSubsonicID || serverId != nil else { return nil }
             return (next, serverId)
         }
         guard let resolved else { return }
@@ -3691,7 +3701,7 @@ actor PlayerService: PlayerServiceProtocol {
         let valid = await MainActor.run {
             let nextIndex = state.currentIndex + 1
             return state.queue.indices.contains(nextIndex)
-                && (state.queue[nextIndex].isLocalFile || serverService.state.activeServer?.id == serverId)
+                && (!state.queue[nextIndex].usesSubsonicID || serverService.state.activeServer?.id == serverId)
                 && state.queue[nextIndex].id == songId
                 && state.currentTrack != nil
         }
@@ -3707,10 +3717,10 @@ actor PlayerService: PlayerServiceProtocol {
             let next = state.queue[nextIndex]
             guard next.id == songId else { return false }
             return PlayerService.isAlbumSequencePair(
-                currentAlbumId: current.albumId,
+                currentAlbumId: current.albumId ?? current.aurralFile?.albumKey,
                 currentDiscNumber: current.discNumber,
                 currentTrackNumber: current.trackNumber,
-                nextAlbumId: next.albumId,
+                nextAlbumId: next.albumId ?? next.aurralFile?.albumKey,
                 nextDiscNumber: next.discNumber,
                 nextTrackNumber: next.trackNumber
             )
@@ -3789,7 +3799,7 @@ actor PlayerService: PlayerServiceProtocol {
         trigger: String = "unknown",
         finalProgress: TimeInterval? = nil
     ) async {
-        guard let song = await MainActor.run(body: { state.currentTrack }), !song.isLocalFile else { return }
+        guard let song = await MainActor.run(body: { state.currentTrack }), song.usesSubsonicID else { return }
         guard let serverId = await MainActor.run(body: { serverService.state.activeServer?.id }) else { return }
         await accumulatePlaybackProgress(finalProgress ?? engine.progress)
         let trackDuration = await MainActor.run { state.duration }
@@ -4049,14 +4059,15 @@ actor PlayerService: PlayerServiceProtocol {
     ) async {
         guard audioSystemRecovery == nil else { return }
         let snapshot = await MainActor.run {
-            (trackID: state.currentTrack?.id, playbackState: state.playbackState,
-             serverID: serverService.state.activeServer?.id)
+            (track: state.currentTrack, playbackState: state.playbackState, serverID: serverService.state.activeServer?.id)
         }
         guard audioSystemRecovery == nil, isCurrentEngineEvent(playbackToken),
-              let trackID = snapshot.trackID,
-              let serverID = snapshot.serverID,
+              let track = snapshot.track, track.aurralFile != nil || snapshot.serverID != nil,
               currentSourceIsRemoteStream, snapshot.playbackState == .playing else { return }
-        let localSource = await mediaResolver.localSource(songId: trackID, serverId: serverID)
+        let trackID = track.id
+        let localSource: MediaSource? = if track.usesSubsonicID, let serverID = snapshot.serverID {
+            await mediaResolver.localSource(songId: trackID, serverId: serverID)
+        } else { nil }
         guard isCurrentEngineEvent(playbackToken), audioSystemRecovery == nil,
               localSource != nil || latestNetworkPathEvent.isOnline else { return }
 
@@ -4155,7 +4166,7 @@ actor PlayerService: PlayerServiceProtocol {
     // MARK: - Artwork / NowPlaying helpers
 
     private func resolveArtworkURL(for song: DisplayableSong) async -> URL? {
-        if song.isLocalFile {
+        if !song.usesSubsonicID {
             await artworkImageCache.load(coverArtId: song.coverArtId, tier: .hero)
             return nil
         }

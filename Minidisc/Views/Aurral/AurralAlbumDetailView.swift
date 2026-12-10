@@ -6,6 +6,7 @@ struct AurralAlbumDetailView: View {
     let canRequest: Bool
     var selectedTrackID: String?
 
+    @Environment(\.appContainer) private var container
     @State private var release: AurralReleaseGroup?
     @State private var tracks: [AurralAlbumTrack]?
     @State private var requestState: AurralAlbumRequestState?
@@ -14,7 +15,8 @@ struct AurralAlbumDetailView: View {
     @State private var statusError: String?
     @State private var confirming = false
     @State private var sending = false
-    @State private var requestError: String?
+    @State private var playing = false
+    @State private var actionError: String?
 
     private var title: String { release?.title ?? source.title ?? String(localized: "Album") }
     private var credit: AurralReleaseGroup.Credit? {
@@ -29,7 +31,7 @@ struct AurralAlbumDetailView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: MinidiscSpacing.l) {
                     header
-                    requestAction
+                    albumAction
                     if let message = detailsError ?? statusError {
                         retry(message) { await loadAlbum() }
                     }
@@ -54,9 +56,9 @@ struct AurralAlbumDetailView: View {
             Button("Cancel", role: .cancel) {}
             Button { Task { await submit() } } label: { Text("Request", tableName: "Aurral") }
         } message: { Text(verbatim: title) }
-        .alert("Error", isPresented: Binding(get: { requestError != nil }, set: { if !$0 { requestError = nil } })) {
+        .alert("Error", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
             Button("OK") {}
-        } message: { Text(verbatim: requestError ?? "") }
+        } message: { Text(verbatim: actionError ?? "") }
     }
 
     private var header: some View {
@@ -74,7 +76,11 @@ struct AurralAlbumDetailView: View {
                 Text(verbatim: title).font(.minidiscDetailTitle)
                 if let artistName { Text(verbatim: artistName) }
                 if let year = release?.year ?? source.libraryAlbum?.releaseDate.map({ String($0.prefix(4)) }) {
-                    Text(verbatim: year).foregroundStyle(.secondary)
+                    Text(verbatim: year).font(.minidiscCaption).foregroundStyle(.secondary)
+                }
+                if case .inLibrary = requestState {
+                    Label { Text("Already in library", tableName: "Aurral") } icon: { Image(systemName: "checkmark.circle") }
+                        .font(.minidiscCaption).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 0)
@@ -82,24 +88,42 @@ struct AurralAlbumDetailView: View {
     }
 
     @ViewBuilder
-    private var requestAction: some View {
+    private var albumAction: some View {
         switch requestState {
-        case .inLibrary:
-            Label { Text("Already in library", tableName: "Aurral") } icon: { Image(systemName: "checkmark.circle") }
-                .foregroundStyle(.secondary)
+        case .inLibrary(let albumID):
+            actionButton("Play album", icon: "play.fill", busy: playing) {
+                Task { await playAlbum(albumID) }
+            }
         case .requested:
             Label { Text("Request sent", tableName: "Aurral") } icon: { Image(systemName: "checkmark.circle") }
                 .foregroundStyle(.secondary)
         case .canRequest where canRequest && artistID != nil && artistName != nil:
-            Button { confirming = true } label: {
-                HStack {
-                    if sending { ProgressView() } else { Image(systemName: "plus") }
-                    Text("Request album", tableName: "Aurral")
-                }
-                .frame(maxWidth: .infinity).padding(.vertical, MinidiscSpacing.s)
-            }
-            .buttonStyle(.bordered).tint(.minidiscAccent).disabled(sending)
+            actionButton("Request album", icon: "plus", busy: sending) { confirming = true }
         default: EmptyView()
+        }
+    }
+
+    private func actionButton(_ label: LocalizedStringKey, icon: String, busy: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                if busy { ProgressView() } else { Image(systemName: icon) }
+                Text(label, tableName: "Aurral")
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, MinidiscSpacing.s)
+        }
+        .buttonStyle(.bordered).tint(.minidiscAccent).disabled(busy)
+    }
+
+    private func playAlbum(_ id: String) async {
+        guard let container, !playing else { return }
+        playing = true
+        defer { playing = false }
+        do {
+            try await container.playerService.play(preparingQueue: { [client, title, artistName, tracks] in
+                try await client.playbackQueue(albumID: id, title: title, artist: artistName, metadata: tracks ?? [])
+            })
+        } catch {
+            if !UserFacingError.isCancellation(error) { actionError = error.localizedDescription }
         }
     }
 
@@ -159,11 +183,20 @@ struct AurralAlbumDetailView: View {
             let result = try await client.albumTracks(for: source)
             try Task.checkCancellation()
             tracks = result
+            if source.releaseID == nil, let album = source.libraryAlbum, !result.isEmpty,
+               result.allSatisfy({ $0.streamPath != nil }) {
+                requestState = .inLibrary(albumID: album.id)
+            }
         } catch { if !Task.isCancelled { trackError = error.localizedDescription } }
     }
 
     private func loadAlbum() async {
-        guard let id = source.releaseID else { requestState = .inLibrary; return }
+        if let album = source.libraryAlbum, album.isComplete {
+            requestState = .inLibrary(albumID: album.id)
+            if let id = source.releaseID { await loadDetails(id) }
+            return
+        }
+        guard let id = source.releaseID else { return }
         async let info: Void = loadDetails(id)
         async let status: Void = loadStatus(id)
         _ = await (info, status)
@@ -196,6 +229,6 @@ struct AurralAlbumDetailView: View {
             try await client.requestAlbum(id: id, title: title, artistMbid: artistID, artistName: artistName)
             requestState = .requested
             NotificationCenter.default.post(name: .aurralLibraryDidChange, object: client)
-        } catch { requestError = error.localizedDescription }
+        } catch { actionError = error.localizedDescription }
     }
 }

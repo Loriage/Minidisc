@@ -128,7 +128,7 @@ actor NowPlayingService: NowPlayingServiceProtocol {
     }
 
     private func toggleFavoriteForCurrentTrack() async {
-        guard let favoritesService, let songId = currentSong?.songId, !songId.hasPrefix("local:") else { return }
+        guard let favoritesService, let songId = currentSong?.songId, canFavoriteCurrentSong else { return }
         let generation = contentGeneration
         let wasFavorite = await favoritesService.isFavorite(itemType: .song, itemId: songId)
         guard generation == contentGeneration, currentSong?.songId == songId else { return }
@@ -145,10 +145,15 @@ actor NowPlayingService: NowPlayingServiceProtocol {
         }
     }
 
+    private var canFavoriteCurrentSong: Bool {
+        guard let id = currentSong?.songId else { return false }
+        return !id.hasPrefix("local:") && !id.hasPrefix("aurral:")
+    }
+
     private func refreshLikeCommandState() async {
         let generation = contentGeneration
         let songId = currentSong?.songId
-        let canFavorite = songId != nil && songId?.hasPrefix("local:") != true
+        let canFavorite = canFavoriteCurrentSong
         let isFavorite: Bool
         if canFavorite, let songId, let favoritesService {
             isFavorite = await favoritesService.isFavorite(itemType: .song, itemId: songId)

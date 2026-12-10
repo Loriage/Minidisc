@@ -1,6 +1,7 @@
 import Foundation
 
 nonisolated struct AurralUser: Decodable, Sendable {
+    let username: String?
     let role: String
     let permissions: Permissions?
 
@@ -32,6 +33,8 @@ nonisolated struct AurralSearchItem: Decodable, Identifiable, Sendable {
     let artistName: String?
     let artistMbid: String?
     let inLibrary: Bool
+    let coverUrl: String?
+    let imageUrl: String?
 
     var displayName: String { title ?? name ?? id }
 
@@ -97,13 +100,14 @@ actor AurralClient {
         }
     }
 
-    private let baseURL: URL
+    nonisolated let baseURL: URL
     private let credential: Credential
     private let headers: [String: String]
     private let session: URLSession
     private let redirectPolicy = RedirectPolicy()
     private var login: Login?
     private var pendingLogin: Task<Login, Error>?
+    private var artistPosters: [String: URL] = [:]
 
     init(baseURL: URL, credential: Credential, headers: [String: String] = [:],
          session: URLSession = URLSession(configuration: .ephemeral)) {
@@ -114,7 +118,7 @@ actor AurralClient {
     }
 
     private func send(_ path: [String], method: String, query: [URLQueryItem] = [],
-                      body: Data? = nil, token: String? = nil) async throws -> Data {
+                      body: Data? = nil, token: String? = nil, accept: String = "application/json") async throws -> Data {
         var url = baseURL.appending(component: "api")
         for part in path {
             guard !part.isEmpty, part != ".", part != "..", !part.contains("/") else { throw URLError(.badURL) }
@@ -125,7 +129,7 @@ actor AurralClient {
         request.httpMethod = method
         request.httpBody = body
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(accept, forHTTPHeaderField: "Accept")
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if case .apiKey(let key) = credential { request.setValue(key, forHTTPHeaderField: "X-Api-Key") }
@@ -155,29 +159,81 @@ actor AurralClient {
     }
 
     private func data(_ path: [String], method: String = "GET", query: [URLQueryItem] = [],
-                      body: Data? = nil) async throws -> Data {
+                      body: Data? = nil, accept: String = "application/json") async throws -> Data {
         let token: String?
         switch credential {
         case .account: token = try await authenticate().token
         case .apiKey: token = nil
         }
         do {
-            return try await send(path, method: method, query: query, body: body, token: token)
+            return try await send(path, method: method, query: query, body: body, token: token, accept: accept)
         } catch let error as ResponseError where error.status == 401 && token != nil {
             if login?.token == token { login = nil }
             let renewed = try await authenticate()
-            return try await send(path, method: method, query: query, body: body, token: renewed.token)
+            return try await send(path, method: method, query: query, body: body, token: renewed.token, accept: accept)
         }
     }
 
     func user() async throws -> AurralUser {
         if case .account = credential { return try await authenticate().user }
+        return try await currentUser()
+    }
+
+    func currentUser() async throws -> AurralUser {
         struct Response: Decodable { let user: AurralUser }
         return try await JSONDecoder().decode(Response.self, from: data(["auth", "me"])).user
     }
 
     func requests() async throws -> [AurralRequest] {
         try await JSONDecoder().decode([AurralRequest].self, from: data(["requests"], query: [.init(name: "refresh", value: "1")]))
+    }
+
+    func serverVersion() async throws -> String {
+        struct Bootstrap: Decodable { let appVersion: String }
+        return try await JSONDecoder().decode(Bootstrap.self, from: data(["health", "bootstrap"])).appVersion
+    }
+
+    func artists() async throws -> [AurralArtist] {
+        let limit = 1000
+        var artists: [AurralArtist] = []
+        while true {
+            try Task.checkCancellation()
+            let query = [URLQueryItem(name: "offset", value: String(artists.count)), .init(name: "limit", value: String(limit))]
+            let page = try await JSONDecoder().decode([AurralArtist].self, from: data(["library", "artists"], query: query))
+            artists.append(contentsOf: page)
+            if page.count < limit { return artists }
+        }
+    }
+
+    func albums(for artistID: String) async throws -> [AurralLibraryAlbum] {
+        let query = [URLQueryItem(name: "artistId", value: artistID)]
+        return try await JSONDecoder().decode([AurralLibraryAlbum].self, from: data(["library", "albums"], query: query))
+    }
+
+    func artistCover(_ mbid: String) async throws -> URL? {
+        if let cached = artistPosters[mbid] { return cached }
+        struct Cover: Decodable { let images: [AurralArtist.Picture] }
+        let cover = try await JSONDecoder().decode(Cover.self, from: data(["artists", mbid, "cover"]))
+        let poster = AurralArtist.poster(in: cover.images)
+        artistPosters[mbid] = poster
+        return poster
+    }
+
+    func albumCover(_ id: String) async throws -> Data {
+        try await data(["library", "artwork", "album", id], query: [.init(name: "w", value: "180")], accept: "image/*")
+    }
+
+    nonisolated func isAPIArtwork(_ url: URL) -> Bool {
+        let prefix = baseURL.appending(component: "api").path + "/"
+        return ServerConnection.isSameOrigin(url, baseURL) && url.path.hasPrefix(prefix)
+    }
+
+    func artwork(at url: URL) async throws -> Data {
+        guard isAPIArtwork(url) else { throw URLError(.badURL) }
+        let prefix = baseURL.appending(component: "api").path + "/"
+        let parts = url.path.dropFirst(prefix.count).split(separator: "/").map(String.init)
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: true)?.queryItems ?? []
+        return try await data(parts, query: query, accept: "image/*")
     }
 
     func search(_ text: String, kind: AurralSearchItem.Kind) async throws -> [AurralSearchItem] {

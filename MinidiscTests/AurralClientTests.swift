@@ -41,6 +41,16 @@ struct AurralClientTests {
         try await client.deleteFlow(id: flow.id)
     }
 
+    @Test func libraryOpensAlbumsUsingTheInstanceArtistID() async throws {
+        let client = client()
+        let artists = try await client.artists()
+        let artist = try #require(artists.first)
+        #expect(artist.statistics?.albumCount == 1)
+        let albums = try await client.albums(for: artist.id)
+        #expect(albums.first?.albumName == "Release")
+        #expect(try await client.serverVersion() == "3.2.0")
+    }
+
     @Test func deniedRequestSurfacesTheServerMessage() async throws {
         do {
             try await client().deleteFlow(id: "other")
@@ -80,6 +90,12 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
         guard request.value(forHTTPHeaderField: "Authorization") == "Bearer session"
                 || request.value(forHTTPHeaderField: "X-Api-Key") == "personal" else { return (401, "{}") }
         switch (method, path) {
+        case ("GET", "/aurral/api/library/artists"):
+            return (200, #"[{"id":"52","artistName":"Artist","statistics":{"albumCount":1}}]"#)
+        case ("GET", "/aurral/api/library/albums") where url.query == "artistId=52":
+            return (200, #"[{"id":"9","albumName":"Release"}]"#)
+        case ("GET", "/aurral/api/health/bootstrap"):
+            return (200, #"{"appVersion":"3.2.0"}"#)
         case ("GET", "/aurral/api/auth/me") where request.value(forHTTPHeaderField: "X-Api-Key") == "personal":
             return (200, #"{"user":{"role":"user","permissions":{"accessPlaylists":true,"addArtist":false}}}"#)
         case ("GET", "/aurral/api/search"):

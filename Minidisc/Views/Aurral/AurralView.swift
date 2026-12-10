@@ -3,160 +3,189 @@ import SwiftUI
 struct AurralView: View {
     let client: AurralClient
     @Environment(\.appContainer) private var container
+    @AppStorage("minidisc.aurralLibraryGrid") private var grid = true
+    @AppStorage("minidisc.aurralArtistSort") private var sort: ArtistSort = .name
+    @State private var artists: [AurralArtist]?
     @State private var user: AurralUser?
-    @State private var requests: [AurralRequest]?
     @State private var error: String?
-    private var online: Bool { container?.serverState.isOnline ?? true }
+    @State private var searching = false
+    @State private var revision = 0
+
+    private var online: Bool { container?.serverState.isOnline != false }
+    private var sortedArtists: [AurralArtist] {
+        (artists ?? []).sorted {
+            if sort == .albumCount {
+                let left = $0.statistics?.albumCount ?? 0, right = $1.statistics?.albumCount ?? 0
+                if left != right { return left > right }
+            }
+            return $0.artistName.localizedStandardCompare($1.artistName) == .orderedAscending
+        }
+    }
 
     var body: some View {
-        List {
-            if !online {
-                ContentUnavailableView { Label { Text("Offline", tableName: "Aurral") } icon: { Image(systemName: "wifi.slash") } }
-            } else {
-                if let user {
-                    Section {
-                        if user.canRequestAlbums || user.canRequestArtists {
-                            NavigationLink {
-                                AurralSearchView(client: client, user: user, onRequest: reload)
-                            } label: {
-                                Label { Text("Request music", tableName: "Aurral") } icon: { Image(systemName: "magnifyingglass") }
-                            }
+        Group {
+            if let artists, !artists.isEmpty {
+                ScrollView {
+                    if grid {
+                        LazyVGrid(columns: AurralArtwork.columns, spacing: MinidiscSpacing.l) {
+                            artistLinks
                         }
-                        if user.canManageFlows {
-                            NavigationLink {
-                                AurralFlowsView(client: client)
-                            } label: { Label("Flows", systemImage: "waveform.path") }
-                        }
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: MinidiscSpacing.s) { artistLinks }
                     }
                 }
-                Section {
-                    if let requests {
-                        ForEach(requests) { item in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: item.title)
-                                if let subtitle = item.subtitle { Text(verbatim: subtitle).font(.subheadline) }
-                                Text(verbatim: item.statusLabel ?? item.status).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        if requests.isEmpty { Text("No requests yet", tableName: "Aurral").foregroundStyle(.secondary) }
-                    } else if error == nil { ProgressView() }
-                    if let error {
-                        Text(verbatim: error)
-                        Button("Retry") { Task { await reload() } }
-                    }
-                } header: { Text("Requests", tableName: "Aurral") }
+                .contentMargins(.horizontal, MinidiscSpacing.l, for: .scrollContent)
+                .disabled(!online)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if !online { Label("You're Offline", systemImage: "wifi.slash") }
+                    else if let error { Text(verbatim: error).foregroundStyle(.secondary) }
+                }
+            } else if !online {
+                ContentUnavailableView("You're Offline", systemImage: "wifi.slash")
+            } else if let error {
+                EmptyStateView(systemImage: "exclamationmark.triangle", title: LocalizedStringKey(error),
+                               action: .init(label: "Retry") { Task { await reload() } })
+            } else if artists == nil {
+                LoadingStateView()
+            } else {
+                EmptyStateView(systemImage: "music.mic", title: "No Artists Yet")
             }
         }
         .navigationTitle("Aurral")
-        .task(id: online) { if online { await reload() } }
-        .refreshable { if online { await reload() } }
+        .toolbar {
+            if artists?.isEmpty == false {
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    Button(grid ? "List view" : "Grid view", systemImage: grid ? "list.bullet" : "square.grid.2x2") { grid.toggle() }
+                    Menu {
+                        Picker("Sort By", selection: $sort) {
+                            ForEach(ArtistSort.allCases, id: \.self) { option in
+                                Label(LocalizedStringKey(option.label), systemImage: option.systemImage).tag(option)
+                            }
+                        }
+                    } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }
+                }
+            }
+            if online {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if user?.canManageFlows == true {
+                        NavigationLink { AurralFlowsView(client: client) } label: { Label("Flows", systemImage: "waveform.path") }
+                    }
+                    NavigationLink { AurralActivityView(client: client) } label: { Label("Activity", systemImage: "waveform.path.ecg") }
+                    if let user, user.canRequestAlbums || user.canRequestArtists {
+                        Button { searching = true } label: {
+                            Label { Text("Request music", tableName: "Aurral") } icon: { Image(systemName: "plus") }
+                        }
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $searching) {
+            if let user {
+                NavigationStack { AurralSearchView(client: client, user: user, onRequest: reload) }
+            }
+        }
+        .task(id: online) { await reload() }
+        .refreshable { await reload() }
+    }
+
+    private var artistLinks: some View {
+        ForEach(sortedArtists) { artist in
+            NavigationLink {
+                AurralArtistAlbumsView(artist: artist, client: client)
+            } label: {
+                let count = artist.statistics?.albumCount.map {
+                    $0 == 1 ? String(localized: "1 album") : String.localizedStringWithFormat(String(localized: "%lld albums"), $0)
+                }
+                AurralCatalogCell(grid: grid, name: artist.artistName, detail: count) {
+                    AurralArtistArtwork(artist: artist, client: client)
+                }
+            }.buttonStyle(.plain)
+        }
     }
 
     private func reload() async {
+        revision += 1
+        let current = revision
+        guard online else { return }
         error = nil
         do {
-            user = try await client.user()
-            requests = try await client.requests()
+            async let list = client.artists()
+            let account = try await client.user()
+            guard current == revision, !Task.isCancelled else { return }
+            user = account
+            let loaded = try await list
+            guard current == revision, !Task.isCancelled else { return }
+            artists = loaded
+        } catch { if current == revision, !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+}
+
+private struct AurralArtistAlbumsView: View {
+    let artist: AurralArtist
+    let client: AurralClient
+    @State private var albums: [AurralLibraryAlbum]?
+    @State private var error: String?
+
+    var body: some View {
+        Group {
+            if let error {
+                EmptyStateView(systemImage: "exclamationmark.triangle", title: LocalizedStringKey(error),
+                               action: .init(label: "Retry") { Task { await load() } })
+            } else if let albums {
+                if albums.isEmpty { EmptyStateView(systemImage: "opticaldisc", title: "No Albums") }
+                else {
+                    List(albums) { album in
+                        AurralCatalogCell(grid: false, name: album.albumName, detail: album.releaseDate.map { String($0.prefix(4)) }) {
+                            AurralAlbumArtwork(albumID: album.id, client: client)
+                        }
+                    }.listStyle(.plain)
+                }
+            } else { LoadingStateView() }
+        }
+        .navigationTitle(Text(verbatim: artist.artistName))
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        do {
+            albums = try await client.albums(for: artist.id)
+            error = nil
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 }
 
-private struct AurralSearchView: View {
+private struct AurralActivityView: View {
     let client: AurralClient
-    let user: AurralUser
-    let onRequest: () async -> Void
-    @State private var query = ""
-    @State private var kind: AurralSearchItem.Kind
-    @State private var results: [AurralSearchItem] = []
-    @State private var selected: AurralSearchItem?
-    @State private var submitted: Set<String> = []
-    @State private var busy = false
-    @State private var searching = false
-    @State private var searchError: String?
-    @State private var requestError: String?
-
-    init(client: AurralClient, user: AurralUser, onRequest: @escaping () async -> Void) {
-        self.client = client
-        self.user = user
-        self.onRequest = onRequest
-        _kind = State(initialValue: user.canRequestAlbums ? .album : .artist)
-    }
-
-    private struct Search: Hashable {
-        let text: String
-        let kind: AurralSearchItem.Kind
-    }
-
-    private var search: Search { Search(text: query.trimmingCharacters(in: .whitespacesAndNewlines), kind: kind) }
+    @State private var requests: [AurralRequest]?
+    @State private var error: String?
 
     var body: some View {
-        List {
-            if user.canRequestAlbums && user.canRequestArtists {
-                Picker("Search", selection: $kind) {
-                    Text("Albums").tag(AurralSearchItem.Kind.album)
-                    Text("Artists").tag(AurralSearchItem.Kind.artist)
-                }.pickerStyle(.segmented)
-            }
-            if searching { ProgressView() }
-            if let searchError { Text(verbatim: searchError) }
-            if let requestError { Text(verbatim: requestError) }
-            if !search.text.isEmpty, !searching, results.isEmpty, searchError == nil {
-                ContentUnavailableView.search(text: query)
-            }
-            ForEach(results) { item in
-                let added = submitted.contains(item.type.rawValue + item.id) || item.inLibrary
-                Button {
-                    selected = item
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(verbatim: item.displayName).foregroundStyle(.primary)
-                            if let artist = item.artistName { Text(verbatim: artist).font(.caption).foregroundStyle(.secondary) }
+        Group {
+            if let error {
+                EmptyStateView(systemImage: "exclamationmark.triangle", title: LocalizedStringKey(error),
+                               action: .init(label: "Retry") { Task { await load() } })
+            } else if let requests {
+                if requests.isEmpty {
+                    ContentUnavailableView { Label { Text("No requests yet", tableName: "Aurral") } icon: { Image(systemName: "waveform.path.ecg") } }
+                } else {
+                    List(requests) { item in
+                        VStack(alignment: .leading, spacing: MinidiscSpacing.xs) {
+                            Text(verbatim: item.title).font(.minidiscCellTitle)
+                            if let subtitle = item.subtitle { Text(verbatim: subtitle).font(.minidiscCaption) }
+                            Text(verbatim: item.statusLabel ?? item.status).font(.minidiscCaption).foregroundStyle(.secondary)
                         }
-                        Spacer()
-                        if added { Image(systemName: "checkmark") }
-                        else if item.canRequest { Image(systemName: "plus.circle") }
-                    }
+                    }.listStyle(.plain)
                 }
-                .disabled(added || !item.canRequest || busy)
-                .accessibilityValue(added ? Text("In library or requested", tableName: "Aurral") : Text(""))
-            }
+            } else { LoadingStateView() }
         }
-        .navigationTitle(Text("Request music", tableName: "Aurral"))
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
-        .task(id: search) {
-            let input = search
-            results = []
-            searchError = nil
-            searching = !input.text.isEmpty
-            guard searching else { return }
-            do {
-                try await Task.sleep(for: .milliseconds(300))
-                let page = try await client.search(input.text, kind: input.kind)
-                try Task.checkCancellation()
-                results = page
-            } catch { if !Task.isCancelled { searchError = error.localizedDescription } }
-            if !Task.isCancelled { searching = false }
-        }
-        .alert(Text("Request music", tableName: "Aurral"), isPresented: Binding(
-            get: { selected != nil }, set: { if !$0 { selected = nil } }
-        ), presenting: selected) { item in
-            Button("Cancel", role: .cancel) {}
-            Button { submit(item) } label: { Text("Request", tableName: "Aurral") }
-        } message: { item in Text(verbatim: item.displayName) }
+        .navigationTitle("Activity")
+        .task { await load() }
+        .refreshable { await load() }
     }
 
-    private func submit(_ item: AurralSearchItem) {
-        guard !busy else { return }
-        busy = true
-        requestError = nil
-        Task {
-            defer { busy = false }
-            do {
-                try await client.request(item)
-                submitted.insert(item.type.rawValue + item.id)
-                await onRequest()
-            } catch { requestError = error.localizedDescription }
-        }
+    private func load() async {
+        do { requests = try await client.requests(); error = nil }
+        catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 }

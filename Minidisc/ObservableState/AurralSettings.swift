@@ -4,9 +4,10 @@ import SwiftSonic
 
 @MainActor @Observable
 final class AurralSettings {
-    private nonisolated struct ExternalAccount: Codable, Sendable {
+    nonisolated struct ExternalAccount: Codable, Sendable {
         let url: URL
         let key: String
+        let headers: [String: String]?
     }
 
     private let keychain: any KeychainServiceProtocol
@@ -44,10 +45,14 @@ final class AurralSettings {
         guard let account = try? await keychain.retrieve(ExternalAccount.self, forKey: key),
               revision == configurationRevision else { return }
         externalURL = account.url
-        externalClient = AurralClient(baseURL: account.url, credential: .apiKey(account.key))
+        externalClient = AurralClient(baseURL: account.url, credential: .apiKey(account.key), headers: account.headers ?? [:])
     }
 
-    func connect(url: String, apiKey: String) async throws {
+    func savedAccount() async throws -> ExternalAccount? {
+        try await keychain.retrieve(ExternalAccount.self, forKey: key)
+    }
+
+    func connect(url: String, apiKey: String, headers: [String: String] = [:]) async throws {
         guard let address = URL(string: url.trimmingCharacters(in: .whitespacesAndNewlines)),
               ["http", "https"].contains(address.scheme?.lowercased() ?? ""), address.host?.isEmpty == false,
               address.user == nil, address.password == nil, address.query == nil, address.fragment == nil else {
@@ -55,9 +60,13 @@ final class AurralSettings {
         }
         let apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !apiKey.isEmpty else { throw URLError(.userAuthenticationRequired) }
-        let client = AurralClient(baseURL: address, credential: .apiKey(apiKey))
+        for (name, value) in headers {
+            guard HeaderValidator.isValidName(name) else { throw MinidiscError.invalidHeaderName(key: name) }
+            guard HeaderValidator.isValidValue(value) else { throw MinidiscError.invalidHeaderValue(key: name) }
+        }
+        let client = AurralClient(baseURL: address, credential: .apiKey(apiKey), headers: headers)
         _ = try await client.user()
-        try await keychain.store(ExternalAccount(url: address, key: apiKey), forKey: key)
+        try await keychain.store(ExternalAccount(url: address, key: apiKey, headers: headers), forKey: key)
         configurationRevision += 1
         externalURL = address
         externalClient = client

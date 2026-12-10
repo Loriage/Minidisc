@@ -23,8 +23,7 @@ nonisolated struct PlayerAlbumDestination: Hashable, Sendable {
 @MainActor
 final class PlayerAlbumNavigation {
     enum Tab: String, Hashable, CaseIterable {
-        case home, discover, library, search
-        case integrations = "lidarr"
+        case home, discover, library, lidarr, aurral, search
     }
     enum Action: Equatable { case reveal(Tab), push(Tab) }
 
@@ -47,7 +46,7 @@ final class PlayerAlbumNavigation {
 
     func action(for album: PlayerAlbumDestination, from tab: Tab, activeServerID: UUID?) -> Action? {
         guard album.serverID == activeServerID else { return nil }
-        let target: Tab = tab == .integrations ? .home : tab
+        let target: Tab = tab == .lidarr || tab == .aurral ? .home : tab
         if let visible = visibleAlbums[target],
            visible.serverID == album.serverID, visible.albumID == album.albumID {
             return .reveal(target)

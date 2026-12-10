@@ -96,11 +96,17 @@ struct AurralClientTests {
         #expect(catalog.featured(excluding: ["1"])?.title == "EP")
         #expect(catalog.topTracks.first?.title == "Song")
         #expect(catalog.similar.first?.name == "Related")
-        #expect(catalog.externalLinks.count == 1)
+        #expect(!catalog.isEmpty)
         #expect(try await client.artistPlaylists(mbid: "catalog", name: "Artist").first?.name == "Mix")
         let page = try await client.moreAppearances(mbid: "catalog", excluding: ["first"])
         #expect(page.items.map(\.title) == ["Collaboration"])
         #expect(!page.hasMore)
+    }
+
+    @Test func artistWithOnlyExternalLinksHasNoVisibleSections() throws {
+        let json = #"{"id":"a","release-groups":[],"appears-on-release-groups":[],"topTracks":[],"similar":[],"genres":[],"links":[{"target":"https://artist.example"}]}"#
+        let catalog = try JSONDecoder().decode(AurralArtistCatalog.self, from: Data(json.utf8))
+        #expect(catalog.isEmpty)
     }
 
     @Test func catalogAlbumLoadsItsTracksAndRequestsTheCreditedArtist() async throws {

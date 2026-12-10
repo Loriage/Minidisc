@@ -61,16 +61,6 @@ nonisolated struct AurralArtistCatalog: Decodable, Sendable {
         let image: String?
     }
 
-    struct ExternalLink: Decodable {
-        let type: String?
-        let target: String
-        var url: URL? {
-            guard let url = URL(string: target), let scheme = url.scheme?.lowercased(),
-                  ["http", "https"].contains(scheme), url.host != nil else { return nil }
-            return url
-        }
-    }
-
     let id: String
     let releases: [AurralReleaseGroup]
     let appearances: [AurralReleaseGroup]
@@ -79,25 +69,16 @@ nonisolated struct AurralArtistCatalog: Decodable, Sendable {
     var similar: [RelatedArtist]
     let bio: String?
     let genres: [String]
-    let links: [ExternalLink]
 
     enum CodingKeys: String, CodingKey {
         case releases = "release-groups", appearances = "appears-on-release-groups"
         case hasMoreAppearances = "appears-on-has-more"
-        case id, topTracks, similar, bio, genres, links
-    }
-
-    var externalLinks: [ExternalLink] {
-        var seen = Set<URL>()
-        return links.filter { link in
-            guard let url = link.url else { return false }
-            return seen.insert(url).inserted
-        }
+        case id, topTracks, similar, bio, genres
     }
 
     var isEmpty: Bool {
         releases.isEmpty && appearances.isEmpty && topTracks.isEmpty && similar.isEmpty
-            && (bio ?? "").isEmpty && genres.isEmpty && links.allSatisfy { $0.url == nil }
+            && (bio ?? "").isEmpty && genres.isEmpty
     }
 
     func releases(in category: AurralReleaseGroup.Category) -> [AurralReleaseGroup] {

@@ -73,10 +73,10 @@ struct AurralView: View {
             }
             if online {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    if user?.canManageFlows == true {
+                    if user?.canAccessPlaylists == true {
                         NavigationLink { AurralFlowsView(client: client) } label: { Label("Flows", systemImage: "waveform.path") }
+                        NavigationLink { AurralActivityView(client: client) } label: { Label("Activity", systemImage: "waveform.path.ecg") }
                     }
-                    NavigationLink { AurralActivityView(client: client) } label: { Label("Activity", systemImage: "waveform.path.ecg") }
                     if let user, user.canRequestAlbums || user.canRequestArtists {
                         Button { searching = true } label: {
                             Label { Text("Request music", tableName: "Aurral") } icon: { Image(systemName: "plus") }
@@ -128,41 +128,5 @@ struct AurralView: View {
             guard current == revision, !Task.isCancelled else { return }
             artists = loaded
         } catch { if current == revision, !Task.isCancelled { self.error = error.localizedDescription } }
-    }
-}
-
-private struct AurralActivityView: View {
-    let client: AurralClient
-    @State private var requests: [AurralRequest]?
-    @State private var error: String?
-
-    var body: some View {
-        Group {
-            if let error {
-                EmptyStateView(systemImage: "exclamationmark.triangle", title: LocalizedStringKey(error),
-                               action: .init(label: "Retry") { Task { await load() } })
-            } else if let requests {
-                if requests.isEmpty {
-                    ContentUnavailableView { Label { Text("No requests yet", tableName: "Aurral") } icon: { Image(systemName: "waveform.path.ecg") } }
-                } else {
-                    List(requests) { item in
-                        VStack(alignment: .leading, spacing: MinidiscSpacing.xs) {
-                            Text(verbatim: item.title).font(.minidiscCellTitle)
-                            if let subtitle = item.subtitle { Text(verbatim: subtitle).font(.minidiscCaption) }
-                            Text(verbatim: item.statusLabel ?? item.status).font(.minidiscCaption).foregroundStyle(.secondary)
-                        }
-                    }.listStyle(.plain)
-                }
-            } else { LoadingStateView() }
-        }
-        .navigationTitle("Activity")
-        .navigationBarTitleDisplayModeInline()
-        .task { await load() }
-        .refreshable { await load() }
-    }
-
-    private func load() async {
-        do { requests = try await client.requests(); error = nil }
-        catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 }

@@ -16,19 +16,32 @@ struct AurralClientTests {
         let client = client(account: true)
         let user = try await client.user()
         #expect(user.canRequestAlbums && user.canRequestArtists)
-        #expect(!user.canManageFlows)
+        #expect(!user.canAccessPlaylists)
         for kind in [AurralSearchItem.Kind.album, .artist] {
             let results = try await client.search("A & B", kind: kind)
             try await client.request(#require(results.first))
         }
-        let history = try await client.requests()
-        #expect(history.first?.status == "pending")
+    }
+
+    @Test func activityGroupsReviewsAndOnlyIncludesActionableFailures() async throws {
+        let client = client()
+        let jobs = try await client.activityJobs()
+        let items = AurralActivityItem.group(jobs)
+        #expect(items.count == 4)
+        let album = try #require(items.first { $0.title == "Woman From Tokyo" })
+        #expect(album.jobs.map(\.id) == ["review-1", "review-2"])
+        #expect(Set(jobs.map(\.id)) == ["review-1", "review-2", "missing", "static", "flow"])
+        try await client.resolve(album.jobs[0], action: .approve)
+        try await client.resolve(album.jobs[1], action: .deny)
+        for job in jobs where job.issue == .missing {
+            try await client.resolve(job, action: .search)
+        }
     }
 
     @Test func flowLifecyclePreservesUneditedRules() async throws {
         let client = client()
         let user = try await client.user()
-        #expect(user.canManageFlows && !user.canRequestArtists)
+        #expect(user.canAccessPlaylists && !user.canRequestArtists)
         let templates = try await client.templates()
         #expect(templates.map(\.id) == ["weekly"])
         try await client.createFlow(name: "Morning", templateID: "weekly")
@@ -318,14 +331,37 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
             return (200, #"{"success":true,"remains":true}"#)
         case ("POST", "/aurral/api/library/albums/request") where body == ["artistName":"Artist","albumName":"Album","artistMbid":"a","albumMbid":"rg"]:
             return (200, "{}")
-        case ("GET", "/aurral/api/requests"):
-            return (200, #"[{"id":"job-1","title":"Album","status":"pending"}]"#)
+        case ("GET", "/aurral/api/playlists/jobs") where url.query == "status=blocked":
+            return (200, #"""
+            [
+              {"id":"review-1","status":"blocked","playlistType":"library","trackName":"Woman From Tokyo","albumName":"Woman From Tokyo","albumMbid":"album"},
+              {"id":"review-2","status":"blocked","playlistType":"library","trackName":"Poison Ivy","albumName":"Woman From Tokyo","albumMbid":"album"}
+            ]
+            """#)
+        case ("GET", "/aurral/api/playlists/jobs") where url.query == "status=failed":
+            return (200, #"""
+            [
+              {"id":"missing","status":"failed","trackName":"Missing","playlistType":"library","monitored":true},
+              {"id":"static","status":"failed","trackName":"Static","playlistType":"mix"},
+              {"id":"flow","status":"failed","trackName":"Flow","playlistType":"f"},
+              {"id":"unmonitored","status":"failed","trackName":"No longer wanted","monitored":false},
+              {"id":"upgrade","status":"failed","trackName":"Upgrade","upgradeForJobId":"original"},
+              {"id":"done","status":"done","trackName":"Completed"},
+              {"id":"running","status":"downloading","trackName":"Downloading"}
+            ]
+            """#)
+        case ("POST", "/aurral/api/playlists/jobs/review-1/approve"),
+             ("POST", "/aurral/api/playlists/jobs/review-2/deny"),
+             ("POST", "/aurral/api/playlists/flows/library/tracks/missing/research"),
+             ("POST", "/aurral/api/playlists/static-playlists/mix/tracks/static/research"),
+             ("POST", "/aurral/api/playlists/flows/f/tracks/flow/research"):
+            return (200, "{}")
         case ("GET", "/aurral/api/playlists/flow-templates"):
             return (200, #"{"templates":[{"id":"weekly","name":"Weekly","available":true},{"id":"hidden","name":"Hidden","available":false}]}"#)
         case ("POST", "/aurral/api/playlists/flows") where body == ["name":"Morning","templateId":"weekly"]:
             return (200, "{}")
         case ("GET", "/aurral/api/playlists/status"):
-            return (200, #"{"flows":[{"id":"f","name":"Morning","size":20,"enabled":false,"scheduleTime":"06:30","scheduleDays":[1],"tags":["pop"]}]}"#)
+            return (200, #"{"flows":[{"id":"f","name":"Morning","size":20,"enabled":false,"scheduleTime":"06:30","scheduleDays":[1],"tags":["pop"]}],"staticPlaylists":[{"id":"mix"}]}"#)
         case ("PUT", "/aurral/api/playlists/flows/f") where body == ["name":"Evening","size":15,"scheduleDays":[0,4],"scheduleTime":"18:30"]:
             return (200, "{}")
         case ("PUT", "/aurral/api/playlists/flows/f/enabled") where body == ["enabled":true]:

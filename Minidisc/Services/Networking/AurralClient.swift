@@ -15,17 +15,9 @@ nonisolated struct AurralUser: Decodable, Sendable {
 
     var canRequestAlbums: Bool { role == "admin" || permissions?.addAlbum == true }
     var canRequestArtists: Bool { role == "admin" || permissions?.addArtist == true }
-    var canManageFlows: Bool { role == "admin" || permissions?.accessPlaylists == true }
+    var canAccessPlaylists: Bool { role == "admin" || permissions?.accessPlaylists == true }
     var canChangeMonitoring: Bool { role == "admin" || permissions?.changeMonitoring == true }
     var canDeleteArtist: Bool { role == "admin" || permissions?.deleteArtist == true }
-}
-
-nonisolated struct AurralRequest: Decodable, Identifiable, Sendable {
-    let id: String
-    let title: String
-    let subtitle: String?
-    let status: String
-    let statusLabel: String?
 }
 
 nonisolated struct AurralSearchItem: Decodable, Identifiable, Sendable {
@@ -133,14 +125,15 @@ actor AurralClient {
     }
 
     private func send(_ path: [String], method: String, query: [URLQueryItem] = [],
-                      body: Data? = nil, token: String? = nil, accept: String = "application/json") async throws -> Data {
+                      body: Data? = nil, token: String? = nil, accept: String = "application/json",
+                      timeout: TimeInterval = 30) async throws -> Data {
         var url = baseURL.appending(component: "api")
         for part in path {
             guard !part.isEmpty, part != ".", part != "..", !part.contains("/") else { throw URLError(.badURL) }
             url.append(component: part)
         }
         if !query.isEmpty { url.append(queryItems: query) }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = method
         request.httpBody = body
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
@@ -174,18 +167,18 @@ actor AurralClient {
     }
 
     private func data(_ path: [String], method: String = "GET", query: [URLQueryItem] = [],
-                      body: Data? = nil, accept: String = "application/json") async throws -> Data {
+                      body: Data? = nil, accept: String = "application/json", timeout: TimeInterval = 30) async throws -> Data {
         let token: String?
         switch credential {
         case .account: token = try await authenticate().token
         case .apiKey: token = nil
         }
         do {
-            return try await send(path, method: method, query: query, body: body, token: token, accept: accept)
+            return try await send(path, method: method, query: query, body: body, token: token, accept: accept, timeout: timeout)
         } catch let error as ResponseError where error.status == 401 && token != nil {
             if login?.token == token { login = nil }
             let renewed = try await authenticate()
-            return try await send(path, method: method, query: query, body: body, token: renewed.token, accept: accept)
+            return try await send(path, method: method, query: query, body: body, token: renewed.token, accept: accept, timeout: timeout)
         }
     }
 
@@ -199,8 +192,37 @@ actor AurralClient {
         return try await JSONDecoder().decode(Response.self, from: data(["auth", "me"])).user
     }
 
-    func requests() async throws -> [AurralRequest] {
-        try await JSONDecoder().decode([AurralRequest].self, from: data(["requests"], query: [.init(name: "refresh", value: "1")]))
+    func activityJobs() async throws -> [AurralActivityJob] {
+        func jobs(status: String) async throws -> [AurralActivityJob] {
+            try await JSONDecoder().decode([AurralActivityJob].self, from: data(["playlists", "jobs"],
+                query: [.init(name: "status", value: status)]))
+        }
+        async let blocked = jobs(status: "blocked")
+        async let failed = jobs(status: "failed")
+        var seen = Set<String>()
+        return try await (blocked + failed).filter { $0.issue != nil && seen.insert($0.id).inserted }
+    }
+
+    func resolve(_ job: AurralActivityJob, action: AurralActivityJob.Action) async throws {
+        switch (job.issue, action) {
+        case (.review, .approve), (.review, .deny):
+            // Aurral can spend up to 16 minutes importing a reviewed download.
+            _ = try await data(["playlists", "jobs", job.id, action.rawValue], method: "POST", timeout: 16 * 60 + 30)
+        case (.missing, .search):
+            guard let playlist = job.playlistType ?? job.playlistId else { throw URLError(.cannotParseResponse) }
+            var collection = "flows"
+            if playlist != "library" {
+                struct Status: Decodable {
+                    struct Playlist: Decodable { let id: String }
+                    let staticPlaylists: [Playlist]
+                }
+                let status = try await JSONDecoder().decode(Status.self, from: data(["playlists", "status"]))
+                if status.staticPlaylists.contains(where: { $0.id == playlist }) { collection = "static-playlists" }
+            }
+            _ = try await data(["playlists", collection, playlist, "tracks", job.id, "research"], method: "POST")
+        default:
+            throw URLError(.badURL)
+        }
     }
 
     func serverVersion() async throws -> String {

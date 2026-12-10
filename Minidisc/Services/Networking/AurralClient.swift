@@ -248,6 +248,28 @@ actor AurralClient {
         return try await JSONDecoder().decode([AurralLibraryAlbum].self, from: data(["library", "albums"], query: query))
     }
 
+    func discographyAlbums(for artist: AurralArtist) async throws -> [AurralLibraryAlbum] {
+        var albums: [AurralLibraryAlbum] = []
+        var seen = Set<Int>()
+        var page = 1
+        while true {
+            try Task.checkCancellation()
+            let query: [URLQueryItem] = [.init(name: "kind", value: "albums"), .init(name: "artistId", value: artist.id),
+                                         .init(name: "availableOnly", value: "false"), .init(name: "pageSize", value: "100"),
+                                         .init(name: "page", value: String(page))]
+            let result: AurralLibraryAlbumPage
+            do {
+                result = try await JSONDecoder().decode(AurralLibraryAlbumPage.self, from: data(["library"], query: query))
+            } catch let error as ResponseError where page == 1 && error.status == 404 {
+                return try await self.albums(for: artist.id)
+            }
+            let items = result.items.filter { seen.insert($0.id).inserted }
+            albums += items.filter { String($0.artistId) == artist.id }.map { $0.album(for: artist) }
+            guard result.hasMore, !items.isEmpty else { return albums }
+            page += 1
+        }
+    }
+
     func artistCover(_ mbid: String) async throws -> URL? {
         if let cached = artistPosters[mbid] { return cached }
         struct Cover: Decodable { let images: [AurralArtist.Picture] }

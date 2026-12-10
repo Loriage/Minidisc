@@ -1,11 +1,10 @@
 import SwiftUI
 
-struct ArtistDiscographyHeader<Cover: View>: View {
+struct ArtistDiscographyHeader<Cover: View, Details: View>: View {
     let name: String
     let monitored: Bool?
-    let albumCount: Int?
-    var inLibrary = false
     @ViewBuilder let cover: () -> Cover
+    @ViewBuilder let details: () -> Details
 
     var body: some View {
         HStack(alignment: .top, spacing: MinidiscSpacing.m) {
@@ -13,16 +12,13 @@ struct ArtistDiscographyHeader<Cover: View>: View {
                 .frame(width: 120, height: 120)
                 .clipShape(RoundedRectangle(cornerRadius: MinidiscCornerRadius.standard))
             VStack(alignment: .leading, spacing: MinidiscSpacing.xs) {
-                LibraryPresenceTitle(title: name, inLibrary: inLibrary).font(.minidiscDetailTitle).lineLimit(3)
+                Text(verbatim: name).font(.minidiscDetailTitle).lineLimit(3)
                 if let monitored {
                     Label(monitored ? "Monitored" : "Not monitored",
                           systemImage: monitored ? "bookmark.fill" : "bookmark")
                         .foregroundStyle(.secondary)
                 }
-                if let albumCount {
-                    Text(albumCount == 1 ? "1 album" : "\(albumCount) albums")
-                        .foregroundStyle(.secondary)
-                }
+                details().foregroundStyle(.secondary)
             }
             .font(.minidiscCaption)
             Spacer(minLength: 0)

@@ -65,10 +65,19 @@ final class AurralLibraryAvailability {
         playableIDs = Set(tracks.compactMap { $0.trackMbid?.lowercased() })
     }
 
-    var hasArtistTracks: Bool { !tracksByTitle.isEmpty }
+    func monitoredCount(for releases: [AurralArtistDiscography.Entry]) -> Int {
+        releases.count { albumMonitoring(releaseID: $0.releaseID, libraryAlbum: $0.album)?.monitored == true }
+    }
 
     func albumIsAvailable(_ id: String) -> Bool? {
         albums[id.lowercased()].map { $0.status == "available" }
+    }
+
+    func releaseIsComplete(releaseID: String?, album: AurralLibraryAlbum?) -> Bool {
+        if let album, album.statistics?.trackCount != nil || album.trackListComplete == false || album.available == false {
+            return album.isComplete
+        }
+        return releaseID.flatMap(albumIsAvailable) ?? false
     }
 
     func hasTrack(_ track: AurralArtistCatalog.Track, artist: String) -> Bool {

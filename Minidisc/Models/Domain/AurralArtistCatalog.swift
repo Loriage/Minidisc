@@ -22,7 +22,17 @@ nonisolated struct AurralReleaseGroup: Decodable, Identifiable, Sendable {
 
     var year: String? { date.map { String($0.prefix(4)) } }
 
-    enum Category { case albums, singles, compilations }
+    enum Category: String, Decodable, CaseIterable {
+        case albums, singles, compilations
+
+        var title: LocalizedStringResource {
+            switch self {
+            case .albums: "Albums"
+            case .singles: .init("Singles and EPs", table: "Aurral")
+            case .compilations: .init("Compilations", table: "Aurral")
+            }
+        }
+    }
 
     var category: Category? {
         if type == "Compilation" || secondaryTypes?.contains("Compilation") == true { return .compilations }
@@ -61,18 +71,17 @@ nonisolated struct AurralArtistCatalog: Decodable, Sendable {
     let hasMoreAppearances: Bool?
     var topTracks: [Track]
     var similar: [RelatedArtist]
-    let bio: String?
     let genres: [String]
 
     enum CodingKeys: String, CodingKey {
         case releases = "release-groups", appearances = "appears-on-release-groups"
         case hasMoreAppearances = "appears-on-has-more"
-        case id, topTracks, similar, bio, genres
+        case id, topTracks, similar, genres
     }
 
     var isEmpty: Bool {
         releases.isEmpty && appearances.isEmpty && topTracks.isEmpty && similar.isEmpty
-            && (bio ?? "").isEmpty && genres.isEmpty
+            && genres.isEmpty
     }
 
     func releases(in category: AurralReleaseGroup.Category) -> [AurralReleaseGroup] {

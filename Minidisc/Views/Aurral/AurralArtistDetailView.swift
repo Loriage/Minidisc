@@ -25,12 +25,15 @@ struct AurralArtistDetailView: View {
     private var isMonitored: Bool? { monitored ?? artist.monitored }
 
     var body: some View {
+        let discography = AurralArtistDiscography(catalog: catalog, library: albums ?? [])
         ScrollView {
             VStack(alignment: .leading, spacing: MinidiscSpacing.l) {
-                ArtistDiscographyHeader(name: artist.artistName, monitored: isMonitored,
-                                        albumCount: catalog?.releases(in: .albums).count ?? (mbid == nil ? artist.statistics?.albumCount ?? albums?.count : nil),
-                                        inLibrary: availability.hasArtistTracks || albums?.contains { ($0.statistics?.trackFileCount ?? 0) > 0 } == true) {
+                ArtistDiscographyHeader(name: artist.artistName, monitored: isMonitored) {
                     AurralArtistArtwork(artist: artist, client: client, inLibrary: addToLibrary == nil)
+                } details: {
+                    if albums != nil {
+                        monitoredReleaseCounts(discography)
+                    }
                 }
                 .padding(.horizontal, MinidiscSpacing.l)
                 if let addToLibrary {
@@ -83,7 +86,7 @@ struct AurralArtistDetailView: View {
                     ProgressView().frame(maxWidth: .infinity)
                 }
                 AurralArtistSections(name: artist.artistName, catalog: catalog, playlists: playlists,
-                                     library: albums ?? [], availability: availability, client: client,
+                                     discography: discography, availability: availability, client: client,
                                      canRequestAlbums: user.canRequestAlbums, canMonitor: user.canChangeMonitoring,
                                      pending: pending) { source, monitoring in
                     Task { await toggle(source, monitoring: monitoring) }
@@ -128,6 +131,21 @@ struct AurralArtistDetailView: View {
         } message: { Text(verbatim: actionError ?? "") }
         .task(id: artist.id) { await refresh() }
         .refreshable { await refresh() }
+    }
+
+    private func monitoredReleaseCounts(_ discography: AurralArtistDiscography) -> some View {
+        ForEach(AurralReleaseGroup.Category.allCases, id: \.self) { category in
+            if let releases = discography.sections[category] {
+                let count = availability.monitoredCount(for: releases)
+                if count > 0 {
+                    switch category {
+                    case .albums: Text("\(count) monitored albums", tableName: "Aurral")
+                    case .singles: Text("\(count) monitored singles/EPs", tableName: "Aurral")
+                    case .compilations: Text("\(count) monitored compilations", tableName: "Aurral")
+                    }
+                }
+            }
+        }
     }
 
     private func action(_ title: LocalizedStringResource, icon: String, showsProgress: Bool = false) -> some View {
@@ -197,7 +215,7 @@ struct AurralArtistDetailView: View {
         loadRevision += 1
         let current = loadRevision
         do {
-            let fetched = try await client.albums(for: artist.id)
+            let fetched = try await client.discographyAlbums(for: artist)
             guard !Task.isCancelled, current == loadRevision else { return }
             albums = fetched.sorted {
                 if $0.releaseDate != $1.releaseDate { return ($0.releaseDate ?? "") > ($1.releaseDate ?? "") }

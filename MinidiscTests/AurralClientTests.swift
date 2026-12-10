@@ -130,8 +130,29 @@ struct AurralClientTests {
         #expect(try await api.albumCover("legacy") == Data("fallback-cover".utf8))
     }
 
-    @Test func artistWithOnlyExternalLinksHasNoVisibleSections() throws {
-        let json = #"{"id":"a","release-groups":[],"appears-on-release-groups":[],"topTracks":[],"similar":[],"genres":[],"links":[{"target":"https://artist.example"}]}"#
+    @Test func discographyGroupsLibraryReleasesAndCountsMonitoringSeparatelyFromCompleteFiles() async throws {
+        let api = client()
+        let artist = AurralArtist(id: "812", mbid: nil, artistName: "Duo", monitored: false, statistics: nil, images: nil)
+        let albums = try await api.discographyAlbums(for: artist)
+        #expect(albums.count == 3)
+        let catalog = try JSONDecoder().decode(AurralArtistCatalog.self, from: Data(#"{"id":"a","release-groups":[{"id":"00000000-0000-4000-8000-000000000002","title":"This Is What We Do","primary-type":"Album"}],"appears-on-release-groups":[],"topTracks":[],"similar":[],"genres":[]}"#.utf8))
+        for source in [nil, catalog] {
+            let discography = AurralArtistDiscography(catalog: source, library: albums)
+            let records = try #require(discography.sections[.albums])
+            let singles = try #require(discography.sections[.singles])
+            #expect(records.count == 2)
+            #expect(singles.count == 1)
+            #expect(singles.first?.album?.albumName == "This Is What We Do")
+            let status = AurralLibraryAvailability()
+            #expect(status.monitoredCount(for: records) == 1)
+            #expect(status.monitoredCount(for: singles) == 1)
+            status.didSetMonitoring(false, libraryID: "2", releaseID: "00000000-0000-4000-8000-000000000002")
+            #expect(status.monitoredCount(for: singles) == 0)
+        }
+    }
+
+    @Test func artistWithOnlyBioAndLinksHasNoVisibleSections() throws {
+        let json = #"{"id":"a","release-groups":[],"appears-on-release-groups":[],"topTracks":[],"similar":[],"genres":[],"bio":"Artist biography","links":[{"target":"https://artist.example"}]}"#
         let catalog = try JSONDecoder().decode(AurralArtistCatalog.self, from: Data(json.utf8))
         #expect(catalog.isEmpty)
     }
@@ -189,9 +210,10 @@ struct AurralClientTests {
         await availability.loadAlbums(["PRESENT", "present", "pending", "absent"], client: api)
         availability.updateTracks(try await api.availableTracks(forArtist: "strokes"))
         #expect(availability.albumIsAvailable("Present") == true)
+        let partialAlbum = try #require(try await api.albums(for: "52").first)
+        #expect(!availability.releaseIsComplete(releaseID: "present", album: partialAlbum))
         #expect(availability.albumIsAvailable("pending") == false)
         #expect(availability.albumIsAvailable("absent") == nil)
-        #expect(availability.hasArtistTracks)
 
         func song(_ recordingID: String?, _ album: String = "Angles") -> AurralArtistCatalog.Track {
             .init(id: "song", title: "Machu Picchu", album: album, albumMbid: nil,
@@ -250,6 +272,19 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
         guard request.value(forHTTPHeaderField: "Authorization") == "Bearer session"
                 || request.value(forHTTPHeaderField: "X-Api-Key") == "personal" else { return (401, "{}") }
         switch (method, path) {
+        case ("GET", "/aurral/api/library") where url.query?.contains("artistId=812") == true && url.query?.contains("availableOnly=false") == true:
+            if URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "page" })?.value == "1" {
+                return (200, #"""
+                {"hasMore":true,"items":[
+                    {"id":1,"artistId":812,"title":"Alone Together","metadata":{"albumType":"Album"},"trackCount":14,"availableTrackCount":14,"monitored":false},
+                    {"id":2,"artistId":812,"title":"This Is What We Do","releaseGroupMbid":"00000000-0000-4000-8000-000000000002","metadata":{"tags":{"releasetype":["ep"]}},"trackCount":6,"availableTrackCount":6,"monitored":true}]}
+                """#)
+            }
+            return (200, #"""
+            {"hasMore":false,"items":[
+                {"id":3,"artistId":812,"title":"Modular Session #4","metadata":{"releaseType":"Album"},"trackCount":6,"availableTrackCount":5,"monitored":true},
+                {"id":4,"artistId":7,"title":"Guest credit","monitored":true}]}
+            """#)
         case ("GET", "/aurral/api/library/artists/812/cover") where request.value(forHTTPHeaderField: "Accept") == "image/*":
             return (200, "artist-cover")
         case ("GET", "/aurral/api/library/albums/1520/cover") where request.value(forHTTPHeaderField: "Accept") == "image/*":

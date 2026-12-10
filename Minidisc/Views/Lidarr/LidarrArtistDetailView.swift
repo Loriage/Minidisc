@@ -73,11 +73,15 @@ struct LidarrArtistDetailView: View {
     }
 
     private var header: some View {
-        ArtistDiscographyHeader(name: artist.artistName, monitored: artist.monitored, albumCount: artist.statistics?.albumCount) {
+        ArtistDiscographyHeader(name: artist.artistName, monitored: artist.monitored) {
             LidarrCoverImage(path: artist.posterPath, client: client) {
                 RoundedRectangle(cornerRadius: MinidiscCornerRadius.standard)
                     .fill(Color.secondary.opacity(0.15))
                     .overlay { Image(systemName: "music.mic").font(.title).foregroundStyle(.secondary) }
+            }
+        } details: {
+            if let count = artist.statistics?.albumCount {
+                Text(count == 1 ? "1 album" : "\(count) albums")
             }
         }
     }

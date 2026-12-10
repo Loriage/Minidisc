@@ -4,7 +4,7 @@ struct AurralArtistSections: View {
     let name: String
     let catalog: AurralArtistCatalog?
     let playlists: [AurralArtistPlaylist]
-    let library: [AurralLibraryAlbum]
+    let discography: AurralArtistDiscography
     let availability: AurralLibraryAvailability
     let client: AurralClient
     let canRequestAlbums: Bool
@@ -16,16 +16,8 @@ struct AurralArtistSections: View {
     private var side: CGFloat { dynamicTypeSize.isAccessibilitySize ? 260 : 160 }
 
     var body: some View {
-        let albums = catalog?.releases(in: .albums) ?? []
-        let singles = catalog?.releases(in: .singles) ?? []
-        let compilations = catalog?.releases(in: .compilations) ?? []
-        let visibleIDs = Set((albums + singles + compilations + (catalog?.appearances ?? [])).map { $0.id.lowercased() })
-        let unmatched = library.filter { $0.catalogIDs.isDisjoint(with: visibleIDs) }
-        let byRelease = Dictionary(library.flatMap { album in album.catalogIDs.map { ($0, album) } },
-                                   uniquingKeysWith: { first, _ in first })
-
         if let catalog {
-            shelf(.init("Popular", table: "Aurral"), items: catalog.topTracks, style: .rows) { track, style in
+            shelf(.init("Popular", table: "Aurral"), items: catalog.topTracks) { track, style in
                 let card = catalogLabel(style: style, title: track.title, subtitle: trackSubtitle(track),
                                         inLibrary: availability.hasTrack(track, artist: name)) {
                     AurralCatalogArtwork(source: track.artworkUrl, symbol: "music.note", client: client)
@@ -38,18 +30,21 @@ struct AurralArtistSections: View {
                 } else { card }
             }
         }
-        releases("Albums", albums, library: byRelease)
-        releases(.init("Singles and EPs", table: "Aurral"), singles, library: byRelease)
-        releases(.init("Compilations", table: "Aurral"), compilations, library: byRelease)
-        shelf("Library", items: unmatched, style: .rows) { album, style in
-            releaseCard(style: style, title: album.albumName, subtitle: album.releaseDate.map { String($0.prefix(4)) },
-                        source: .library(album), libraryAlbum: album, inLibrary: album.isComplete) {
-                AurralAlbumArtwork(albumID: album.id, client: client)
+        ForEach(AurralReleaseGroup.Category.allCases, id: \.self) { category in
+            shelf(category.title, items: discography.sections[category] ?? [], style: .rows) { entry, style in
+                switch entry {
+                case let .catalog(release, album):
+                    catalogRelease(release, album: album, style: style)
+                case let .library(album):
+                    releaseCard(style: style, title: album.albumName, subtitle: album.releaseDate.map { String($0.prefix(4)) },
+                                source: .library(album), libraryAlbum: album, inLibrary: album.isComplete) {
+                        AurralAlbumArtwork(albumID: album.id, client: client)
+                    }
+                }
             }
         }
         if let catalog {
-            releases(.init("Appears on", table: "Aurral"), catalog.appearances, library: byRelease, showArtist: true,
-                     moreAppearancesFor: catalog.hasMoreAppearances == true ? catalog.id : nil)
+            appearances(catalog)
             shelf(.init("Fans also like", table: "Aurral"), items: catalog.similar, width: MinidiscCarouselMetrics.artistArtwork) { artist, _ in
                 NavigationLink {
                     AurralArtistShortcut(name: artist.name, mbid: artist.id, client: client)
@@ -71,12 +66,11 @@ struct AurralArtistSections: View {
                 }
             }
         }
-        if let catalog { about(catalog) }
+        if let catalog { tags(catalog.genres) }
     }
 
-    private func releases(_ title: LocalizedStringResource, _ items: [AurralReleaseGroup],
-                          library: [String: AurralLibraryAlbum],
-                          showArtist: Bool = false, moreAppearancesFor mbid: String? = nil) -> some View {
+    private func appearances(_ catalog: AurralArtistCatalog) -> some View {
+        let mbid = catalog.hasMoreAppearances == true ? catalog.id : nil
         let next: AurralNextCatalogPage<AurralReleaseGroup>? = mbid.map { id in
             { items in
                 let page = try await client.moreAppearances(mbid: id, excluding: items.map(\.id))
@@ -84,16 +78,20 @@ struct AurralArtistSections: View {
                 return (page.items, page.hasMore)
             }
         }
-        return shelf(title, items: items, style: .rows, nextPage: next) { release, style in
-            let owned = library[release.id.lowercased()]
-            releaseCard(style: style, title: release.title, subtitle: showArtist ? release.credits?.first?.name ?? release.year : release.year,
-                        source: .catalog(id: release.id, title: release.title, cover: release.coverUrl, credit: release.credits?.first),
-                        libraryAlbum: owned, inLibrary: availability.albumIsAvailable(release.id) ?? owned?.isComplete ?? false) {
-                if release.coverUrl == nil, let owned {
-                    AurralAlbumArtwork(albumID: owned.id, client: client)
-                } else {
-                    AurralCatalogArtwork(source: release.coverUrl, symbol: "opticaldisc", client: client)
-                }
+        return shelf(.init("Appears on", table: "Aurral"), items: catalog.appearances, style: .rows, nextPage: next) { release, style in
+            catalogRelease(release, album: discography.libraryByRelease[release.id.lowercased()], style: style, showArtist: true)
+        }
+    }
+
+    private func catalogRelease(_ release: AurralReleaseGroup, album: AurralLibraryAlbum?,
+                                style: AurralShelfStyle, showArtist: Bool = false) -> some View {
+        releaseCard(style: style, title: release.title, subtitle: showArtist ? release.credits?.first?.name ?? release.year : release.year,
+                    source: .catalog(id: release.id, title: release.title, cover: release.coverUrl, credit: release.credits?.first),
+                    libraryAlbum: album, inLibrary: availability.releaseIsComplete(releaseID: release.id, album: album)) {
+            if release.coverUrl == nil, let album {
+                AurralAlbumArtwork(albumID: album.id, client: client)
+            } else {
+                AurralCatalogArtwork(source: release.coverUrl, symbol: "opticaldisc", client: client)
             }
         }
     }
@@ -173,18 +171,12 @@ struct AurralArtistSections: View {
     }
 
     @ViewBuilder
-    private func about(_ catalog: AurralArtistCatalog) -> some View {
-        if let bio = catalog.bio, !bio.isEmpty {
-            VStack(alignment: .leading, spacing: MinidiscSpacing.s) {
-                MinidiscCarouselHeader("About", showsChevron: false)
-                Text(verbatim: bio).padding(.horizontal, MinidiscSpacing.l)
-            }
-        }
-        if !catalog.genres.isEmpty {
+    private func tags(_ genres: [String]) -> some View {
+        if !genres.isEmpty {
             MinidiscShelf {
                 MinidiscCarouselHeader("Tags", showsChevron: false)
             } content: {
-                ForEach(catalog.genres, id: \.self) { tag in
+                ForEach(genres, id: \.self) { tag in
                     Text(verbatim: tag).font(.minidiscCaption).padding(.horizontal, MinidiscSpacing.m)
                         .padding(.vertical, MinidiscSpacing.s).background(.quaternary, in: Capsule())
                 }

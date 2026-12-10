@@ -65,7 +65,11 @@ struct AurralView: View {
                     Menu {
                         Picker("Sort By", selection: $sort) {
                             ForEach(ArtistSort.allCases, id: \.self) { option in
-                                Label(LocalizedStringKey(option.label), systemImage: option.systemImage).tag(option)
+                                Label {
+                                    if option == .albumCount { Text("Release count", tableName: "Aurral") }
+                                    else { Text(LocalizedStringKey(option.label)) }
+                                } icon: { Image(systemName: option.systemImage) }
+                                .tag(option)
                             }
                         }
                     } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }
@@ -103,7 +107,7 @@ struct AurralView: View {
                 if let user { AurralArtistDetailView(artist: artist, client: client, user: user) }
             } label: {
                 let count = artist.statistics?.albumCount.map {
-                    $0 == 1 ? String(localized: "1 album") : String.localizedStringWithFormat(String(localized: "%lld albums"), $0)
+                    $0 == 1 ? String(localized: "1 release", table: "Aurral") : String(localized: "\($0) releases", table: "Aurral")
                 }
                 AurralCatalogCell(grid: grid, name: artist.artistName, detail: count) {
                     AurralArtistArtwork(artist: artist, client: client)

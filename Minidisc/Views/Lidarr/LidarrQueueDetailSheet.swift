@@ -42,53 +42,21 @@ struct LidarrQueueDetailSheet: View {
     private var showsStatusBanner: Bool { item.hasIssue || !item.allMessages.isEmpty }
 
     private var detailStep: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: MinidiscSpacing.l) {
-                header
-                if showsStatusBanner { statusBanner }
-                actionButtons
-                infoSection
-            }
-            .padding(.horizontal, MinidiscSpacing.l)
-            .padding(.top, MinidiscSpacing.xl)
-            .padding(.bottom, MinidiscSpacing.l)
-        }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: MinidiscSpacing.s) {
-            HStack(alignment: .top, spacing: MinidiscSpacing.m) {
-                VStack(alignment: .leading, spacing: MinidiscSpacing.xs) {
-                    Text(item.displayTitle)
-                        .font(.minidiscDetailTitle)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    HStack(spacing: MinidiscSpacing.xs) {
-                        if let quality = item.qualityName { Text(quality) }
-                        if let size = item.totalSize {
-                            if item.qualityName != nil { Text("·") }
-                            Text(LidarrFormat.size(size))
-                        }
-                    }
-                    .font(.minidiscCaption)
-                    .foregroundStyle(.secondary)
+        ActivityDetailSheetContent(title: item.displayTitle) {
+            HStack(spacing: MinidiscSpacing.xs) {
+                if let quality = item.qualityName { Text(quality) }
+                if let size = item.totalSize {
+                    if item.qualityName != nil { Text("·") }
+                    Text(LidarrFormat.size(size))
                 }
-                Spacer(minLength: 0)
-
-                Button(role: .close) {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .semibold))
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
-                .tint(.primary)
-                .accessibilityLabel("Close")
             }
-
+        } content: {
             if item.progress > 0 && item.progress < 1 { progressRow }
+            if showsStatusBanner {
+                ActivityStatusBanner(title: Text(item.statusLabel), messages: item.allMessages, isWarning: item.hasIssue)
+            }
+            actionButtons
+            infoSection
         }
     }
 
@@ -109,30 +77,6 @@ struct LidarrQueueDetailSheet: View {
         }
     }
 
-    private var statusBanner: some View {
-        VStack(alignment: .leading, spacing: MinidiscSpacing.xs) {
-            Label(
-                item.statusLabel,
-                systemImage: item.hasIssue ? "exclamationmark.triangle.fill" : "info.circle.fill"
-            )
-            .font(.minidiscCellTitle)
-            .fontWeight(.bold)
-            .foregroundStyle(item.hasIssue ? Color.orange : Color.secondary)
-
-            ForEach(item.allMessages, id: \.self) { message in
-                Text(message)
-                    .font(.minidiscCaption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(MinidiscSpacing.m)
-        .background(
-            (item.hasIssue ? Color.orange : Color.secondary).opacity(0.15),
-            in: RoundedRectangle(cornerRadius: MinidiscCornerRadius.standard)
-        )
-    }
 
     private var actionButtons: some View {
         HStack(spacing: MinidiscSpacing.m) {

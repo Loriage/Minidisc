@@ -48,35 +48,10 @@ struct AurralActivityView: View {
         }
         .refreshable { await load() }
         .sheet(item: $selected, onDismiss: { actionError = nil }) { item in
-            NavigationStack {
-                List {
-                    if let actionError {
-                        Label(actionError, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                    }
-                    ForEach(AurralActivityItem.group(jobs ?? []).first { $0.id == item.id }?.jobs ?? []) { job in
-                        VStack(alignment: .leading, spacing: MinidiscSpacing.s) {
-                            Text(verbatim: job.trackName).font(.minidiscCellTitle)
-                            if let reason = job.error, !reason.isEmpty {
-                                Text(verbatim: reason).font(.minidiscCaption).foregroundStyle(.secondary)
-                            }
-                            HStack {
-                                if job.issue == .review {
-                                    Button { Task { await resolve(job, .approve) } } label: { Text("Approve", tableName: "Aurral") }
-                                    Button(role: .destructive) { Task { await resolve(job, .deny) } } label: { Text("Reject", tableName: "Aurral") }
-                                } else {
-                                    Button { Task { await resolve(job, .search) } } label: { Text("Search again", tableName: "Aurral") }
-                                }
-                                if pendingID == job.id { ProgressView() }
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(pendingID != nil)
-                        .padding(.vertical, MinidiscSpacing.xs)
-                    }
+            if let current = AurralActivityItem.group(jobs ?? []).first(where: { $0.id == item.id }) {
+                AurralActivityDetailSheet(item: current, pendingID: pendingID, error: actionError) { job, action in
+                    Task { await resolve(job, action) }
                 }
-                .navigationTitle(Text(verbatim: item.title))
-                .navigationBarTitleDisplayModeInline()
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { selected = nil } } }
             }
         }
     }

@@ -15,6 +15,7 @@ struct AurralArtistDetailView: View {
     @State private var error: String?
     @State private var actionError: String?
     @State private var monitored: Bool?
+    @State private var showsMonitoringProgress = false
     @State private var confirmingRemoval = false
     @State private var pending = false
     @State private var loadRevision = 0
@@ -51,10 +52,11 @@ struct AurralArtistDetailView: View {
                                 Task { await setArtistMonitoring(!active, mbid: mbid) }
                             } label: {
                                 action(active ? "Monitored" : .init("Monitoring", table: "Aurral"),
-                                       icon: active ? "bookmark.fill" : "bookmark")
+                                       icon: active ? "bookmark.fill" : "bookmark", showsProgress: showsMonitoringProgress)
                             }
                             .accessibilityAddTraits(active ? .isSelected : [])
-                            .disabled(pending || isMonitored == nil)
+                            .accessibilityValue(Text("Loading"), isEnabled: showsMonitoringProgress)
+                            .disabled(pending || isMonitored == nil || showsMonitoringProgress)
                         }
                         if user.canRequestAlbums {
                             NavigationLink {
@@ -125,9 +127,17 @@ struct AurralArtistDetailView: View {
         .refreshable { await refresh() }
     }
 
-    private func action(_ title: LocalizedStringResource, icon: String) -> some View {
-        Label { Text(title) } icon: { Image(systemName: icon) }
-            .frame(maxWidth: .infinity).padding(.vertical, MinidiscSpacing.s)
+    private func action(_ title: LocalizedStringResource, icon: String, showsProgress: Bool = false) -> some View {
+        Label { Text(title) } icon: {
+            Image(systemName: icon)
+                .opacity(showsProgress ? 0 : 1)
+                .overlay {
+                    if showsProgress {
+                        ProgressView().controlSize(.small).tint(.secondary)
+                    }
+                }
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, MinidiscSpacing.s)
     }
 
     private func refresh() async {
@@ -184,7 +194,10 @@ struct AurralArtistDetailView: View {
     }
 
     private func loadArtistMonitoring() async {
-        guard addToLibrary == nil, user.canChangeMonitoring, let mbid, !pending else { return }
+        guard addToLibrary == nil, user.canChangeMonitoring, let mbid, !pending, !showsMonitoringProgress else { return }
+        let needsInitialStatus = isMonitored == nil
+        if needsInitialStatus { showsMonitoringProgress = true }
+        defer { if needsInitialStatus { showsMonitoringProgress = false } }
         let previous = monitored
         do {
             let state = try await client.monitoring(mbid: mbid)
@@ -196,9 +209,13 @@ struct AurralArtistDetailView: View {
     }
 
     private func setArtistMonitoring(_ enabled: Bool, mbid: String) async {
-        guard !pending else { return }
+        guard !pending, !showsMonitoringProgress else { return }
         pending = true
-        defer { pending = false }
+        showsMonitoringProgress = true
+        defer {
+            pending = false
+            showsMonitoringProgress = false
+        }
         do {
             try await client.setArtistMonitoring(enabled, mbid: mbid)
             didChangeMonitoring(enabled)

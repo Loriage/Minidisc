@@ -366,10 +366,22 @@ actor AurralClient {
         }
     }
 
-    func addArtist(mbid: String, name: String) async throws -> AurralArtist {
+    func addArtist(mbid: String, name: String, monitor: Bool = false) async throws -> AurralArtist {
+        struct Request: Encodable {
+            let foreignArtistId: String
+            let artistName: String
+            let monitoring: [String: Bool]?
+        }
         struct Result: Decodable { let artist: AurralArtist }
-        let body = try JSONEncoder().encode(["foreignArtistId": mbid, "artistName": name])
-        return try await JSONDecoder().decode(Result.self, from: data(["library", "artists"], method: "POST", body: body)).artist
+        let request = Request(foreignArtistId: mbid, artistName: name,
+                              monitoring: monitor ? ["monitored": true, "useDefault": true] : nil)
+        let body = try JSONEncoder().encode(request)
+        var artist = try await JSONDecoder().decode(Result.self, from: data(["library", "artists"], method: "POST", body: body)).artist
+        if monitor, artist.monitored != true {
+            try await setArtistMonitoring(true, mbid: mbid)
+            artist.monitored = true
+        }
+        return artist
     }
 
     struct ArtistRemoval: Decodable { let remains: Bool? }

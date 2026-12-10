@@ -20,8 +20,8 @@ struct AurralArtistShortcut: View {
                                action: .init(label: "Retry") { revision += 1 })
             } else if let user, let mbid {
                 let entry = AurralArtist(id: mbid, mbid: mbid, artistName: name, monitored: nil, statistics: nil, images: nil)
-                AurralArtistDetailView(artist: entry, client: client, user: user) {
-                    artist = try await client.addArtist(mbid: mbid, name: name)
+                AurralArtistDetailView(artist: entry, client: client, user: user) { monitor in
+                    artist = try await client.addArtist(mbid: mbid, name: name, monitor: monitor)
                     NotificationCenter.default.post(name: .aurralLibraryDidChange, object: client)
                 }
             } else { LoadingStateView() }

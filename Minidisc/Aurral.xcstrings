@@ -2419,6 +2419,58 @@
         }
       }
     },
+    "Link this artist to MusicBrainz in your Aurral library to enable monitoring.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Associe cet artiste à MusicBrainz dans ta bibliothèque Aurral pour activer son suivi."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verknüpfe diesen Künstler in deiner Aurral-Bibliothek mit MusicBrainz, um ihn zu überwachen."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Σύνδεσε αυτόν τον καλλιτέχνη με το MusicBrainz στη βιβλιοθήκη Aurral για να ενεργοποιήσεις την παρακολούθηση."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vincula este artista con MusicBrainz en tu biblioteca de Aurral para activar el seguimiento."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collega questo artista a MusicBrainz nella libreria di Aurral per attivare il monitoraggio."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AurralのライブラリでこのアーティストをMusicBrainzに関連付けると、監視を開始できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 Aurral 资料库中将此艺人关联到 MusicBrainz，以启用监控。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在 Aurral 資料庫中將此藝人連結到 MusicBrainz，以啟用監控。"
+          }
+        }
+      }
+    },
     "Live recordings": {
       "localizations": {
         "fr": {
@@ -2779,6 +2831,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "監控設定"
+          }
+        }
+      }
+    },
+    "MusicBrainz ID required": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identifiant MusicBrainz requis"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicBrainz-ID erforderlich"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Απαιτείται αναγνωριστικό MusicBrainz"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se necesita un ID de MusicBrainz"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "È richiesto un ID MusicBrainz"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MusicBrainz ID が必要です"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 MusicBrainz ID"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 MusicBrainz ID"
           }
         }
       }
@@ -3351,6 +3455,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "離線"
+          }
+        }
+      }
+    },
+    "Open in Aurral": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir dans Aurral"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Aurral öffnen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Άνοιγμα στο Aurral"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir en Aurral"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri in Aurral"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aurralで開く"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Aurral 中打开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Aurral 中開啟"
           }
         }
       }
@@ -5067,6 +5223,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "使用伺服器預設規則"
+          }
+        }
+      }
+    },
+    "Your Aurral account does not have permission to monitor this artist.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ton compte Aurral n’a pas les droits nécessaires pour suivre cet artiste."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Aurral-Konto hat keine Berechtigung, diesen Künstler zu überwachen."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ο λογαριασμός σου στο Aurral δεν έχει δικαίωμα παρακολούθησης αυτού του καλλιτέχνη."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu cuenta de Aurral no tiene permiso para seguir a este artista."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo account Aurral non ha il permesso di monitorare questo artista."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このAurralアカウントには、このアーティストを監視する権限がありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 Aurral 账户没有监控此艺人的权限。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 Aurral 帳號沒有監控此藝人的權限。"
           }
         }
       }

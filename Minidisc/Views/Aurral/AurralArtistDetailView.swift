@@ -4,8 +4,9 @@ struct AurralArtistDetailView: View {
     let artist: AurralArtist
     let client: AurralClient
     let user: AurralUser
-    var addToLibrary: (() async throws -> Void)?
+    var addToLibrary: ((_ monitor: Bool) async throws -> Void)?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @Environment(\.appContainer) private var container
     @State private var albums: [AurralLibraryAlbum]?
     @State private var catalog: AurralArtistCatalog?
@@ -18,6 +19,7 @@ struct AurralArtistDetailView: View {
     @State private var monitored: Bool?
     @State private var showsMonitoringProgress = false
     @State private var confirmingRemoval = false
+    @State private var needsMusicBrainzID = false
     @State private var pending = false
     @State private var loadRevision = 0
 
@@ -43,7 +45,7 @@ struct AurralArtistDetailView: View {
                                 guard !pending else { return }
                                 pending = true
                                 defer { pending = false }
-                                do { try await addToLibrary() } catch { actionError = error.localizedDescription }
+                                do { try await addToLibrary(false) } catch { actionError = error.localizedDescription }
                             }
                         } label: { Label { Text("Add to Aurral", tableName: "Aurral") } icon: { Image(systemName: "plus") } }
                         .buttonStyle(.bordered).tint(.minidiscAccent).disabled(pending)
@@ -100,32 +102,44 @@ struct AurralArtistDetailView: View {
         .navigationTitle(Text(verbatim: artist.artistName))
         .navigationBarTitleDisplayModeInline()
         .toolbar {
-            if user.canDeleteArtist || mbid != nil {
-                ToolbarItem(placement: .primaryAction) {
-                    Menu("More options", systemImage: "ellipsis") {
-                        if addToLibrary == nil, user.canChangeMonitoring, let mbid {
-                            NavigationLink {
-                                AurralMonitoringView(mbid: mbid, client: client, onSave: didChangeMonitoring)
-                            } label: {
-                                Label { Text("Monitoring settings", tableName: "Aurral") } icon: { Image(systemName: "slider.horizontal.3") }
-                            }
+            ToolbarItem(placement: .primaryAction) {
+                Menu("More options", systemImage: "ellipsis") {
+                    Button(isMonitored == true ? "Stop monitoring" : "Monitor",
+                           systemImage: isMonitored == true ? "bookmark.fill" : "bookmark") {
+                        Task { await toggleMonitoringFromMenu() }
+                    }
+                    .accessibilityIdentifier("aurral.artist-monitor")
+                    .disabled(showsMonitoringProgress)
+                    if addToLibrary == nil, user.canChangeMonitoring, let mbid {
+                        NavigationLink {
+                            AurralMonitoringView(mbid: mbid, client: client, onSave: didChangeMonitoring)
+                        } label: {
+                            Label { Text("Monitoring settings", tableName: "Aurral") } icon: { Image(systemName: "slider.horizontal.3") }
                         }
-                        if let mbid, let url = URL(string: "https://musicbrainz.org/artist/" + mbid) {
-                            Link(destination: url) { Label("Open in MusicBrainz", systemImage: "arrow.up.right.square") }
+                    }
+                    if let mbid, let url = URL(string: "https://musicbrainz.org/artist/" + mbid) {
+                        Link(destination: url) { Label("Open in MusicBrainz", systemImage: "arrow.up.right.square") }
+                    }
+                    if addToLibrary == nil && user.canDeleteArtist {
+                        Button(role: .destructive) { confirmingRemoval = true } label: {
+                            Label { Text("Remove from Aurral", tableName: "Aurral") } icon: { Image(systemName: "trash") }
                         }
-                        if addToLibrary == nil && user.canDeleteArtist {
-                            Button(role: .destructive) { confirmingRemoval = true } label: {
-                                Label { Text("Remove from Aurral", tableName: "Aurral") } icon: { Image(systemName: "trash") }
-                            }
-                        }
-                    }.tint(.primary).disabled(pending)
-                }
+                    }
+                }.tint(.primary).disabled(pending)
             }
         }
         .alert("Remove \(artist.artistName)?", isPresented: $confirmingRemoval) {
             Button("Remove", role: .destructive) { Task { await remove() } }
             Button("Cancel", role: .cancel) {}
         } message: { Text("Aurral will keep the music files.", tableName: "Aurral") }
+        .alert(Text("MusicBrainz ID required", tableName: "Aurral"), isPresented: $needsMusicBrainzID) {
+            Button { openURL(client.baseURL.appending(path: "library/artist").appending(component: artist.id)) } label: {
+                Text("Open in Aurral", tableName: "Aurral")
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Link this artist to MusicBrainz in your Aurral library to enable monitoring.", tableName: "Aurral")
+        }
         .alert("Error", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
             Button("OK") {}
         } message: { Text(verbatim: actionError ?? "") }
@@ -237,6 +251,25 @@ struct AurralArtistDetailView: View {
             monitored = state.monitored
         } catch {
             if isMonitored == nil, !Task.isCancelled { actionError = error.localizedDescription }
+        }
+    }
+
+    private func toggleMonitoringFromMenu() async {
+        guard !pending, !showsMonitoringProgress else { return }
+        guard user.canChangeMonitoring, addToLibrary == nil || user.canRequestArtists else {
+            actionError = String(localized: "Your Aurral account does not have permission to monitor this artist.", table: "Aurral")
+            return
+        }
+        guard let mbid else {
+            needsMusicBrainzID = true
+            return
+        }
+        if let addToLibrary {
+            pending = true
+            defer { pending = false }
+            do { try await addToLibrary(true) } catch { actionError = error.localizedDescription }
+        } else {
+            await setArtistMonitoring(isMonitored != true, mbid: mbid)
         }
     }
 

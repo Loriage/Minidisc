@@ -99,6 +99,14 @@ struct AurralClientTests {
         try await client.saveMonitoring(draft, mbid: "a")
     }
 
+    @Test func monitoringFromTheCatalogAddsTheArtistWithServerDefaults() async throws {
+        let api = client()
+        let artist = try await api.addArtist(mbid: "new-artist", name: "New Artist", monitor: true)
+        #expect(artist.monitored == true)
+        let existing = try await api.addArtist(mbid: "a", name: "Artist", monitor: true)
+        #expect(existing.monitored == true)
+    }
+
     @Test func quickMonitoringUsesServerDefaultsAndLeavesAnActiveArtistAlone() async throws {
         let api = client()
         try await api.setArtistMonitoring(true, mbid: "a")
@@ -342,6 +350,10 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
             }
         case ("POST", "/aurral/api/library/artists") where body == ["foreignArtistId":"a","artistName":"Artist"]:
             return (201, #"{"artist":{"id":"52","mbid":"a","artistName":"Artist"}}"#)
+        case ("POST", "/aurral/api/library/artists") where body == ["foreignArtistId":"new-artist", "artistName":"New Artist", "monitoring":["monitored":true, "useDefault":true]]:
+            return (201, #"{"artist":{"id":"55","mbid":"new-artist","artistName":"New Artist","monitored":true}}"#)
+        case ("POST", "/aurral/api/library/artists") where body == ["foreignArtistId":"a", "artistName":"Artist", "monitoring":["monitored":true, "useDefault":true]]:
+            return (200, #"{"artist":{"id":"52","mbid":"a","artistName":"Artist","monitored":false}}"#)
         case ("GET", "/aurral/api/library/artists/absent"): return (404, "{}")
         case ("GET", "/aurral/api/library/artists/a"): return (200, #"{"id":"52","mbid":"a","artistName":"Artist"}"#)
         case ("GET", "/aurral/api/artists/catalog") where url.query?.contains("appearsOnLimit=24") == true:

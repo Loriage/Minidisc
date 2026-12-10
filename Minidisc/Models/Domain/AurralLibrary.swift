@@ -9,7 +9,7 @@ nonisolated struct AurralArtist: Decodable, Identifiable, Sendable {
     let id: String
     let mbid: String?
     let artistName: String
-    let monitored: Bool?
+    var monitored: Bool?
     struct Statistics: Decodable { let albumCount: Int? }
     let statistics: Statistics?
     let images: [Picture]?

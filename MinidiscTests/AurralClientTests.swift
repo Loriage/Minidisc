@@ -45,9 +45,12 @@ struct AurralClientTests {
         let client = client()
         let artists = try await client.artists()
         let artist = try #require(artists.first)
-        #expect(artist.statistics?.albumCount == 1)
+        #expect(artist.statistics?.albumCount == 2)
+        #expect(artist.monitored == true)
         let albums = try await client.albums(for: artist.id)
         #expect(albums.first?.albumName == "Release")
+        #expect(albums.first?.trackProgress == "7/9")
+        #expect(albums.last?.trackProgress == nil)
         #expect(try await client.serverVersion() == "3.2.0")
     }
 
@@ -91,9 +94,9 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
                 || request.value(forHTTPHeaderField: "X-Api-Key") == "personal" else { return (401, "{}") }
         switch (method, path) {
         case ("GET", "/aurral/api/library/artists"):
-            return (200, #"[{"id":"52","artistName":"Artist","statistics":{"albumCount":1}}]"#)
+            return (200, #"[{"id":"52","artistName":"Artist","monitored":true,"statistics":{"albumCount":2}}]"#)
         case ("GET", "/aurral/api/library/albums") where url.query == "artistId=52":
-            return (200, #"[{"id":"9","albumName":"Release"}]"#)
+            return (200, #"[{"id":"9","albumName":"Release","statistics":{"trackFileCount":7,"trackCount":9}},{"id":"10","albumName":"Unknown tracks"}]"#)
         case ("GET", "/aurral/api/health/bootstrap"):
             return (200, #"{"appVersion":"3.2.0"}"#)
         case ("GET", "/aurral/api/auth/me") where request.value(forHTTPHeaderField: "X-Api-Key") == "personal":

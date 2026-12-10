@@ -25,16 +25,20 @@ struct AurralView: View {
     var body: some View {
         Group {
             if let artists, !artists.isEmpty {
-                ScrollView {
-                    if grid {
-                        LazyVGrid(columns: AurralArtwork.columns, spacing: MinidiscSpacing.l) {
-                            artistLinks
+                let ordered = sortedArtists
+                let index = sort == .name ? ordered.map { AlphabetScrollEntry(id: $0.id, name: $0.artistName) } : []
+                AlphabetIndexedContent(entries: index, minimumLetterCount: 5) {
+                    ScrollView {
+                        if grid {
+                            LazyVGrid(columns: AurralArtwork.columns, spacing: MinidiscSpacing.l) {
+                                artistLinks(ordered)
+                            }
+                        } else {
+                            LazyVStack(alignment: .leading, spacing: MinidiscSpacing.s) { artistLinks(ordered) }
                         }
-                    } else {
-                        LazyVStack(alignment: .leading, spacing: MinidiscSpacing.s) { artistLinks }
                     }
+                    .contentMargins(.horizontal, MinidiscSpacing.l, for: .scrollContent)
                 }
-                .contentMargins(.horizontal, MinidiscSpacing.l, for: .scrollContent)
                 .disabled(!online)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if !online { Label("You're Offline", systemImage: "wifi.slash") }
@@ -88,8 +92,8 @@ struct AurralView: View {
         .refreshable { await reload() }
     }
 
-    private var artistLinks: some View {
-        ForEach(sortedArtists) { artist in
+    private func artistLinks(_ artists: [AurralArtist]) -> some View {
+        ForEach(artists) { artist in
             NavigationLink {
                 AurralArtistAlbumsView(artist: artist, client: client)
             } label: {
@@ -99,7 +103,9 @@ struct AurralView: View {
                 AurralCatalogCell(grid: grid, name: artist.artistName, detail: count) {
                     AurralArtistArtwork(artist: artist, client: client)
                 }
-            }.buttonStyle(.plain)
+            }
+            .buttonStyle(.plain)
+            .id(artist.id)
         }
     }
 
@@ -127,29 +133,52 @@ private struct AurralArtistAlbumsView: View {
     @State private var error: String?
 
     var body: some View {
-        Group {
-            if let error {
-                EmptyStateView(systemImage: "exclamationmark.triangle", title: LocalizedStringKey(error),
-                               action: .init(label: "Retry") { Task { await load() } })
-            } else if let albums {
-                if albums.isEmpty { EmptyStateView(systemImage: "opticaldisc", title: "No Albums") }
-                else {
-                    List(albums) { album in
-                        AurralCatalogCell(grid: false, name: album.albumName, detail: album.releaseDate.map { String($0.prefix(4)) }) {
-                            AurralAlbumArtwork(albumID: album.id, client: client)
-                        }
-                    }.listStyle(.plain)
+        ScrollView {
+            VStack(alignment: .leading, spacing: MinidiscSpacing.l) {
+                ArtistDiscographyHeader(name: artist.artistName, monitored: artist.monitored,
+                                        albumCount: artist.statistics?.albumCount ?? albums?.count) {
+                    AurralArtistArtwork(artist: artist, client: client)
                 }
-            } else { LoadingStateView() }
+                VStack(alignment: .leading, spacing: MinidiscSpacing.s) {
+                    Text("Albums").font(.minidiscShelfTitle)
+                    if let error {
+                        Text(verbatim: error).font(.minidiscCaption).foregroundStyle(.orange)
+                        Button("Retry") { Task { await load() } }
+                    } else if let albums {
+                        if albums.isEmpty {
+                            Text("No albums.").font(.minidiscCaption).foregroundStyle(.secondary)
+                        }
+                        LazyVStack(spacing: 0) {
+                            ForEach(albums) { album in
+                                DiscographyAlbumLabel(title: album.albumName, year: album.releaseDate.map { String($0.prefix(4)) },
+                                                      trackProgress: album.trackProgress) {
+                                    AurralAlbumArtwork(albumID: album.id, client: client)
+                                }
+                                .padding(.vertical, MinidiscSpacing.s)
+                                if album.id != albums.last?.id { Divider() }
+                            }
+                        }
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .padding(MinidiscSpacing.l)
         }
         .navigationTitle(Text(verbatim: artist.artistName))
+        .navigationBarTitleDisplayModeInline()
         .task { await load() }
         .refreshable { await load() }
     }
 
     private func load() async {
         do {
-            albums = try await client.albums(for: artist.id)
+            let fetched = try await client.albums(for: artist.id)
+            try Task.checkCancellation()
+            albums = fetched.sorted {
+                if $0.releaseDate != $1.releaseDate { return ($0.releaseDate ?? "") > ($1.releaseDate ?? "") }
+                return $0.albumName.localizedStandardCompare($1.albumName) == .orderedAscending
+            }
             error = nil
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
@@ -180,6 +209,7 @@ private struct AurralActivityView: View {
             } else { LoadingStateView() }
         }
         .navigationTitle("Activity")
+        .navigationBarTitleDisplayModeInline()
         .task { await load() }
         .refreshable { await load() }
     }

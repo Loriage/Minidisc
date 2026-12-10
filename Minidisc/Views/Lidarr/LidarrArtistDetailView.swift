@@ -73,28 +73,12 @@ struct LidarrArtistDetailView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: MinidiscSpacing.m) {
+        ArtistDiscographyHeader(name: artist.artistName, monitored: artist.monitored, albumCount: artist.statistics?.albumCount) {
             LidarrCoverImage(path: artist.posterPath, client: client) {
                 RoundedRectangle(cornerRadius: MinidiscCornerRadius.standard)
                     .fill(Color.secondary.opacity(0.15))
                     .overlay { Image(systemName: "music.mic").font(.title).foregroundStyle(.secondary) }
             }
-            .frame(width: 120, height: 120)
-            .clipShape(RoundedRectangle(cornerRadius: MinidiscCornerRadius.standard))
-
-            VStack(alignment: .leading, spacing: MinidiscSpacing.xs) {
-                Text(artist.artistName).font(.minidiscDetailTitle).lineLimit(3)
-                Label(artist.monitored ? "Monitored" : "Not monitored",
-                      systemImage: artist.monitored ? "bookmark.fill" : "bookmark")
-                    .font(.minidiscCaption)
-                    .foregroundStyle(.secondary)
-                if let count = artist.statistics?.albumCount {
-                    Text(count == 1 ? "1 album" : "\(count) albums")
-                        .font(.minidiscCaption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer(minLength: 0)
         }
     }
 
@@ -247,30 +231,13 @@ private struct LidarrAlbumRow: View {
     var body: some View {
         HStack(spacing: MinidiscSpacing.m) {
             NavigationLink(value: album) {
-                HStack(spacing: MinidiscSpacing.m) {
+                DiscographyAlbumLabel(title: album.title, year: album.year, trackProgress: album.trackProgress) {
                     LidarrCoverImage(path: album.coverPath, client: client) {
                         RoundedRectangle(cornerRadius: MinidiscCornerRadius.standard)
                             .fill(Color.secondary.opacity(0.15))
                             .overlay { Image(systemName: "opticaldisc").foregroundStyle(.secondary) }
                     }
-                    .frame(width: 48, height: 48)
-                    .clipShape(RoundedRectangle(cornerRadius: MinidiscCornerRadius.standard))
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(album.title).font(.minidiscCellTitle).lineLimit(1)
-                        HStack(spacing: MinidiscSpacing.xs) {
-                            if let year = album.year { Text(year) }
-                            if let progress = album.trackProgress {
-                                Text("·")
-                                Text("\(progress) tracks")
-                            }
-                        }
-                        .font(.minidiscCaption)
-                        .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
                 }
-                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 

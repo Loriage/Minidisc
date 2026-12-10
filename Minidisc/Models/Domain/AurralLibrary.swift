@@ -9,6 +9,7 @@ nonisolated struct AurralArtist: Decodable, Identifiable, Sendable {
     let id: String
     let mbid: String?
     let artistName: String
+    let monitored: Bool?
     struct Statistics: Decodable { let albumCount: Int? }
     let statistics: Statistics?
     let images: [Picture]?
@@ -22,7 +23,18 @@ nonisolated struct AurralArtist: Decodable, Identifiable, Sendable {
 }
 
 nonisolated struct AurralLibraryAlbum: Decodable, Identifiable, Sendable {
+    struct Statistics: Decodable {
+        let trackCount: Int?
+        let trackFileCount: Int?
+    }
+
     let id: String
     let albumName: String
     let releaseDate: String?
+    let statistics: Statistics?
+
+    var trackProgress: String? {
+        guard let total = statistics?.trackCount, total > 0, let available = statistics?.trackFileCount else { return nil }
+        return "\(available)/\(total)"
+    }
 }

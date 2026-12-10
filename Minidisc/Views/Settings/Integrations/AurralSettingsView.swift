@@ -113,7 +113,9 @@ struct AurralSettingsView: View {
             LabeledContent("Version", value: version ?? "—")
             LabeledContent("Username", value: username ?? "—")
             if let statusError { Label(statusError, systemImage: "exclamationmark.triangle").font(.minidiscCaption).foregroundStyle(.orange) }
-            NavigationLink { AurralView(client: client).id(ObjectIdentifier(client)) } label: {
+            NavigationLink {
+                AurralView(client: client).id(ObjectIdentifier(client)).navigationBarTitleDisplayModeInline()
+            } label: {
                 Text("Requests and Flows", tableName: "Aurral")
             }
             if settings.externalURL != nil {

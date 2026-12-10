@@ -63,6 +63,7 @@ struct AurralFlowsView: View {
         }
         .disabled(pending)
         .navigationTitle("Flows")
+        .navigationBarTitleDisplayModeInline()
         .toolbar {
             Button { editor = .create } label: {
                 Label { Text("Create Flow", tableName: "Aurral") } icon: { Image(systemName: "plus") }
@@ -150,6 +151,7 @@ private struct AurralCreateFlow: View {
         .disabled(saving)
         .interactiveDismissDisabled(saving)
         .navigationTitle(Text("Create Flow", tableName: "Aurral"))
+        .navigationBarTitleDisplayModeInline()
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
             ToolbarItem(placement: .confirmationAction) {
@@ -235,6 +237,7 @@ private struct AurralEditFlow: View {
         .disabled(saving)
         .interactiveDismissDisabled(saving)
         .navigationTitle(Text(verbatim: flow.name))
+        .navigationBarTitleDisplayModeInline()
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
             ToolbarItem(placement: .confirmationAction) {

@@ -133,7 +133,8 @@ actor AurralClient {
             url.append(component: part)
         }
         if !query.isEmpty { url.append(queryItems: query) }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        let cachePolicy: URLRequest.CachePolicy = accept == "image/*" ? .useProtocolCachePolicy : .reloadIgnoringLocalCacheData
+        var request = URLRequest(url: url, cachePolicy: cachePolicy, timeoutInterval: timeout)
         request.httpMethod = method
         request.httpBody = body
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
@@ -256,8 +257,16 @@ actor AurralClient {
         return poster
     }
 
+    func libraryArtistCover(_ id: String) async throws -> Data {
+        try await data(["library", "artists", id, "cover"], accept: "image/*")
+    }
+
     func albumCover(_ id: String) async throws -> Data {
-        try await data(["library", "artwork", "album", id], query: [.init(name: "w", value: "180")], accept: "image/*")
+        do {
+            return try await data(["library", "albums", id, "cover"], accept: "image/*")
+        } catch let error as ResponseError where error.status == 404 {
+            return try await data(["library", "artwork", "album", id], query: [.init(name: "w", value: "180")], accept: "image/*")
+        }
     }
 
     nonisolated func isAPIArtwork(_ url: URL) -> Bool {

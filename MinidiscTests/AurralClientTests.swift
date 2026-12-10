@@ -121,6 +121,15 @@ struct AurralClientTests {
         #expect(!page.hasMore)
     }
 
+    @Test func libraryArtworkUsesLibraryIDsEvenWithoutAnArtistMBID() async throws {
+        let api = client()
+        let artist = try JSONDecoder().decode(AurralArtist.self, from: Data(#"{"id":"812","artistName":"The Toxic Avenger & Greg Kozo","images":[]}"#.utf8))
+        #expect(artist.mbid == nil)
+        #expect(try await api.libraryArtistCover(artist.id) == Data("artist-cover".utf8))
+        #expect(try await api.albumCover("1520") == Data("album-cover".utf8))
+        #expect(try await api.albumCover("legacy") == Data("fallback-cover".utf8))
+    }
+
     @Test func artistWithOnlyExternalLinksHasNoVisibleSections() throws {
         let json = #"{"id":"a","release-groups":[],"appears-on-release-groups":[],"topTracks":[],"similar":[],"genres":[],"links":[{"target":"https://artist.example"}]}"#
         let catalog = try JSONDecoder().decode(AurralArtistCatalog.self, from: Data(json.utf8))
@@ -241,6 +250,14 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
         guard request.value(forHTTPHeaderField: "Authorization") == "Bearer session"
                 || request.value(forHTTPHeaderField: "X-Api-Key") == "personal" else { return (401, "{}") }
         switch (method, path) {
+        case ("GET", "/aurral/api/library/artists/812/cover") where request.value(forHTTPHeaderField: "Accept") == "image/*":
+            return (200, "artist-cover")
+        case ("GET", "/aurral/api/library/albums/1520/cover") where request.value(forHTTPHeaderField: "Accept") == "image/*":
+            return (200, "album-cover")
+        case ("GET", "/aurral/api/library/albums/legacy/cover"):
+            return (404, #"{"error":"Artwork not found"}"#)
+        case ("GET", "/aurral/api/library/artwork/album/legacy") where url.query == "w=180":
+            return (200, "fallback-cover")
         case ("GET", "/aurral/api/artists/release-group/soundtrack"):
             return (200, #"{"id":"soundtrack","title":"Soundtrack","artist-credit":[{"name":"Various Artists","artist":{"id":"various"}}]}"#)
         case ("GET", "/aurral/api/artists/release-group/soundtrack/tracks"):

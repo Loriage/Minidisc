@@ -30,7 +30,7 @@ struct AurralArtistDetailView: View {
                 ArtistDiscographyHeader(name: artist.artistName, monitored: isMonitored,
                                         albumCount: catalog?.releases(in: .albums).count ?? (mbid == nil ? artist.statistics?.albumCount ?? albums?.count : nil),
                                         inLibrary: availability.hasArtistTracks || albums?.contains { ($0.statistics?.trackFileCount ?? 0) > 0 } == true) {
-                    AurralArtistArtwork(artist: artist, client: client)
+                    AurralArtistArtwork(artist: artist, client: client, inLibrary: addToLibrary == nil)
                 }
                 .padding(.horizontal, MinidiscSpacing.l)
                 if let addToLibrary {

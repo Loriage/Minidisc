@@ -37,17 +37,34 @@ struct AurralCatalogCell<Cover: View>: View {
 struct AurralArtistArtwork: View {
     let artist: AurralArtist
     let client: AurralClient
-    @State private var resolved: URL?
+    var inLibrary = true
+    @State private var libraryImage: UIImage?
+    @State private var poster: URL?
 
     var body: some View {
-        let provided = AurralArtist.poster(in: artist.images ?? [])
-        ExternalCoverView(url: provided ?? resolved) { AurralArtwork.placeholder("music.mic") }
-            .task(id: artist.id) {
-                resolved = nil
-                guard provided == nil, let mbid = artist.mbid, !mbid.isEmpty else { return }
-                let url = try? await client.artistCover(mbid)
-                if !Task.isCancelled { resolved = url }
+        Group {
+            if let libraryImage {
+                Image(uiImage: libraryImage).resizable().scaledToFill()
+            } else {
+                AurralCatalogArtwork(source: poster?.absoluteString, symbol: "music.mic", client: client)
             }
+        }
+        .task(id: artist.id) {
+            libraryImage = nil
+            poster = nil
+            if inLibrary, let data = try? await client.libraryArtistCover(artist.id),
+               let image = UIImage(data: data), !Task.isCancelled {
+                libraryImage = image
+                return
+            }
+            guard !Task.isCancelled else { return }
+            if let url = AurralArtist.poster(in: artist.images ?? []) {
+                poster = url
+            } else if let mbid = artist.mbid, !mbid.isEmpty {
+                let url = try? await client.artistCover(mbid)
+                if !Task.isCancelled { poster = url }
+            }
+        }
     }
 }
 

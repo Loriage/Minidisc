@@ -91,13 +91,16 @@ struct AurralView: View {
             }
         }
         .task(id: online) { await reload() }
+        .onReceive(NotificationCenter.default.publisher(for: .aurralLibraryDidChange, object: client)) { _ in
+            Task { await reload() }
+        }
         .refreshable { await reload() }
     }
 
     private func artistLinks(_ artists: [AurralArtist]) -> some View {
         ForEach(artists) { artist in
             NavigationLink {
-                AurralArtistAlbumsView(artist: artist, client: client)
+                if let user { AurralArtistDetailView(artist: artist, client: client, user: user) }
             } label: {
                 let count = artist.statistics?.albumCount.map {
                     $0 == 1 ? String(localized: "1 album") : String.localizedStringWithFormat(String(localized: "%lld albums"), $0)
@@ -125,64 +128,6 @@ struct AurralView: View {
             guard current == revision, !Task.isCancelled else { return }
             artists = loaded
         } catch { if current == revision, !Task.isCancelled { self.error = error.localizedDescription } }
-    }
-}
-
-private struct AurralArtistAlbumsView: View {
-    let artist: AurralArtist
-    let client: AurralClient
-    @State private var albums: [AurralLibraryAlbum]?
-    @State private var error: String?
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: MinidiscSpacing.l) {
-                ArtistDiscographyHeader(name: artist.artistName, monitored: artist.monitored,
-                                        albumCount: artist.statistics?.albumCount ?? albums?.count) {
-                    AurralArtistArtwork(artist: artist, client: client)
-                }
-                VStack(alignment: .leading, spacing: MinidiscSpacing.s) {
-                    Text("Albums").font(.minidiscShelfTitle)
-                    if let error {
-                        Text(verbatim: error).font(.minidiscCaption).foregroundStyle(.orange)
-                        Button("Retry") { Task { await load() } }
-                    } else if let albums {
-                        if albums.isEmpty {
-                            Text("No albums.").font(.minidiscCaption).foregroundStyle(.secondary)
-                        }
-                        LazyVStack(spacing: 0) {
-                            ForEach(albums) { album in
-                                DiscographyAlbumLabel(title: album.albumName, year: album.releaseDate.map { String($0.prefix(4)) },
-                                                      trackProgress: album.trackProgress) {
-                                    AurralAlbumArtwork(albumID: album.id, client: client)
-                                }
-                                .padding(.vertical, MinidiscSpacing.s)
-                                if album.id != albums.last?.id { Divider() }
-                            }
-                        }
-                    } else {
-                        ProgressView().frame(maxWidth: .infinity)
-                    }
-                }
-            }
-            .padding(MinidiscSpacing.l)
-        }
-        .navigationTitle(Text(verbatim: artist.artistName))
-        .navigationBarTitleDisplayModeInline()
-        .task { await load() }
-        .refreshable { await load() }
-    }
-
-    private func load() async {
-        do {
-            let fetched = try await client.albums(for: artist.id)
-            try Task.checkCancellation()
-            albums = fetched.sorted {
-                if $0.releaseDate != $1.releaseDate { return ($0.releaseDate ?? "") > ($1.releaseDate ?? "") }
-                return $0.albumName.localizedStandardCompare($1.albumName) == .orderedAscending
-            }
-            error = nil
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 }
 

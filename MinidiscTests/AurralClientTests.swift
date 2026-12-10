@@ -54,6 +54,38 @@ struct AurralClientTests {
         #expect(try await client.serverVersion() == "3.2.0")
     }
 
+    @Test func artistActionsResolveIdentityAndPreserveFiles() async throws {
+        let client = client()
+        let user = try await client.user()
+        #expect(!user.canChangeMonitoring && !user.canDeleteArtist)
+        #expect(try await client.libraryArtist(mbid: "absent") == nil)
+        let artist = try await client.addArtist(mbid: "a", name: "Artist")
+        let existing = try #require(try await client.libraryArtist(mbid: "a"))
+        #expect(artist.id == existing.id)
+        let releases = try await client.missingReleases(mbid: "a", artistID: existing.id)
+        #expect(releases.map(\.id) == ["rg"])
+        try await client.requestAlbum(id: "rg", title: "Album", artistMbid: "a", artistName: "Artist")
+        try await client.setAlbumMonitoring(false, id: "9")
+        #expect(try await client.deleteArtist(existing).remains == true)
+    }
+
+    @Test func monitoringPreviewsBeforeSavingAndRestoresExclusions() async throws {
+        let client = client()
+        var draft = try await client.monitoring(mbid: "a")
+        draft.monitored = true
+        draft.useDefault = false
+        draft.rules = draft.defaultRules
+        draft.rules?.latestCount = 3
+        let plan = try await client.previewMonitoring(draft, mbid: "a")
+        #expect(plan.releases?.first?.title == "Planned album")
+        #expect(plan.skipped?.first?.reason == "complete")
+        let exclusions = try await client.exclusions(mbid: "a")
+        try await client.allowAgain(try #require(exclusions.first))
+        try await client.saveMonitoring(draft, mbid: "a")
+        draft.monitored = false
+        try await client.saveMonitoring(draft, mbid: "a")
+    }
+
     @Test func deniedRequestSurfacesTheServerMessage() async throws {
         do {
             try await client().deleteFlow(id: "other")
@@ -96,7 +128,7 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
         case ("GET", "/aurral/api/library/artists"):
             return (200, #"[{"id":"52","artistName":"Artist","monitored":true,"statistics":{"albumCount":2}}]"#)
         case ("GET", "/aurral/api/library/albums") where url.query == "artistId=52":
-            return (200, #"[{"id":"9","albumName":"Release","statistics":{"trackFileCount":7,"trackCount":9}},{"id":"10","albumName":"Unknown tracks"}]"#)
+            return (200, #"[{"id":"9","albumName":"Release","releaseGroupMbid":"present","statistics":{"trackFileCount":7,"trackCount":9}},{"id":"10","albumName":"Unknown tracks"}]"#)
         case ("GET", "/aurral/api/health/bootstrap"):
             return (200, #"{"appVersion":"3.2.0"}"#)
         case ("GET", "/aurral/api/auth/me") where request.value(forHTTPHeaderField: "X-Api-Key") == "personal":
@@ -111,7 +143,25 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
                 return (200, #"{"items":[{"type":"album","id":"rg","title":"Album","artistName":"Artist","artistMbid":"a","inLibrary":false}]}"#)
             }
         case ("POST", "/aurral/api/library/artists") where body == ["foreignArtistId":"a","artistName":"Artist"]:
-            return (201, "{}")
+            return (201, #"{"artist":{"id":"52","mbid":"a","artistName":"Artist"}}"#)
+        case ("GET", "/aurral/api/library/artists/absent"): return (404, "{}")
+        case ("GET", "/aurral/api/library/artists/a"): return (200, #"{"id":"52","mbid":"a","artistName":"Artist"}"#)
+        case ("GET", "/aurral/api/artists/a") where url.query == "mode=core":
+            return (200, #"{"release-groups":[{"id":"present","title":"Release"},{"id":"rg","title":"Album"}]}"#)
+        case ("GET", "/aurral/api/library/artists/a/monitoring"):
+            return (200, #"{"monitored":false,"useDefault":true,"defaultRules":{"catalog":"latest","latestCount":1,"newReleases":true,"types":["album"],"extraTypes":[],"edition":"standard","topTracks":0}}"#)
+        case ("POST", "/aurral/api/library/artists/a/monitoring/preview"), ("PUT", "/aurral/api/library/artists/a"):
+            let monitoring = body["monitoring"] as? NSDictionary
+            if method == "PUT", monitoring == ["monitored":false] { return (200, "{}") }
+            guard monitoring?["monitored"] as? Bool == true, monitoring?["useDefault"] as? Bool == false,
+                  (monitoring?["rules"] as? NSDictionary)?["latestCount"] as? Int == 3 else { break }
+            return (200, #"{"monitoring":{"releases":[{"title":"Planned album"}],"skipped":[{"title":"Owned","reason":"complete"}]}}"#)
+        case ("GET", "/aurral/api/library/monitoring/exclusions") where url.query == "artistMbid=a":
+            return (200, #"[{"id":7,"kind":"album","title":"Removed"}]"#)
+        case ("DELETE", "/aurral/api/library/monitoring/exclusions/7"): return (200, "{}")
+        case ("PUT", "/aurral/api/library/albums/9") where body == ["monitored":false]: return (200, "{}")
+        case ("DELETE", "/aurral/api/library/artists/a") where url.query == "deleteFiles=false":
+            return (200, #"{"success":true,"remains":true}"#)
         case ("POST", "/aurral/api/library/albums/request") where body == ["artistName":"Artist","albumName":"Album","artistMbid":"a","albumMbid":"rg"]:
             return (200, "{}")
         case ("GET", "/aurral/api/requests"):

@@ -17,6 +17,7 @@ struct ArtistDetailView: View {
     @State private var viewModel: ArtistDetailViewModel?
     @State private var selectedOutOfLibraryArtist: SimilarArtistRecommendation?
     @State private var isShowingArtistInformation = false
+    @State private var showAurral = false
     @State private var preparedArtistShare: PreparedArtistShare?
     @Query private var artistFavoriteMatches: [FavoriteRecord]
     @Query(filter: #Predicate<FavoriteRecord> { $0.itemType == "song" })
@@ -206,6 +207,11 @@ struct ArtistDetailView: View {
                         startArtistAutomix()
                     }
                     .disabled(!canStartArtistAutomix)
+                    if isOnline, container?.aurralSettings.client(for: container?.serverState.activeConnectionVersion) != nil {
+                        Button { showAurral = true } label: {
+                            Label { Text("Manage in Aurral", tableName: "Aurral") } icon: { Image(systemName: "waveform.path") }
+                        }
+                    }
                 }
                 .tint(headerTextColor)
             }
@@ -231,6 +237,14 @@ struct ArtistDetailView: View {
             await viewModel.loadLikedSongs()
             await viewModel.loadSimilarArtists()
             await artistInfo
+        }
+        .navigationDestination(isPresented: $showAurral) {
+            if let client = container?.aurralSettings.client(for: container?.serverState.activeConnectionVersion) {
+                let mbid = [viewModel?.artist?.musicBrainzId, artist.musicBrainzId, viewModel?.infoMusicBrainzID]
+                    .compactMap { $0 }.first { UUID(uuidString: $0) != nil }
+                AurralArtistShortcut(name: artist.name, mbid: mbid, client: client)
+                    .id(ObjectIdentifier(client))
+            }
         }
         .sheet(isPresented: $isShowingArtistInformation) {
             ArtistInformationSheet(
@@ -917,6 +931,23 @@ struct OutOfLibraryArtistSheet: View {
 
             if container?.lidarrSettings.isConnected == true {
                 lidarrButton
+            }
+
+            if container?.serverState.isOnline == true,
+               let client = container?.aurralSettings.client(for: container?.serverState.activeConnectionVersion) {
+                NavigationLink {
+                    AurralArtistShortcut(name: artist.name, mbid: artist.mbid, client: client).id(ObjectIdentifier(client))
+                } label: {
+                    HStack {
+                        Text("Manage in Aurral", tableName: "Aurral")
+                        Spacer()
+                        Image(systemName: "waveform.path")
+                    }
+                    .font(.minidiscCellTitle).padding(MinidiscSpacing.m)
+                    .background(Color.minidiscAccent.opacity(0.1))
+                    .clipShape(RoundedRectangle(cornerRadius: MinidiscCornerRadius.standard))
+                    .foregroundStyle(Color.minidiscAccent)
+                }.buttonStyle(.plain)
             }
 
             if let mbid = artist.mbid {

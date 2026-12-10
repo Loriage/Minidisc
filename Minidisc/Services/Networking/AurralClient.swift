@@ -9,11 +9,15 @@ nonisolated struct AurralUser: Decodable, Sendable {
         let addArtist: Bool?
         let addAlbum: Bool?
         let accessPlaylists: Bool?
+        let changeMonitoring: Bool?
+        let deleteArtist: Bool?
     }
 
     var canRequestAlbums: Bool { role == "admin" || permissions?.addAlbum == true }
     var canRequestArtists: Bool { role == "admin" || permissions?.addArtist == true }
     var canManageFlows: Bool { role == "admin" || permissions?.accessPlaylists == true }
+    var canChangeMonitoring: Bool { role == "admin" || permissions?.changeMonitoring == true }
+    var canDeleteArtist: Bool { role == "admin" || permissions?.deleteArtist == true }
 }
 
 nonisolated struct AurralRequest: Decodable, Identifiable, Sendable {
@@ -33,6 +37,7 @@ nonisolated struct AurralSearchItem: Decodable, Identifiable, Sendable {
     let artistName: String?
     let artistMbid: String?
     let inLibrary: Bool
+    let disambiguation: String?
     let coverUrl: String?
     let imageUrl: String?
 
@@ -244,18 +249,82 @@ actor AurralClient {
 
     func request(_ item: AurralSearchItem) async throws {
         guard item.canRequest else { throw URLError(.cannotParseResponse) }
-        let path: [String]
-        let payload: [String: String]
         switch item.type {
         case .album:
-            path = ["library", "albums", "request"]
-            payload = ["albumMbid": item.id, "albumName": item.displayName,
-                       "artistMbid": item.artistMbid, "artistName": item.artistName].compactMapValues { $0 }
+            guard let mbid = item.artistMbid, let name = item.artistName else { throw URLError(.cannotParseResponse) }
+            try await requestAlbum(id: item.id, title: item.displayName, artistMbid: mbid, artistName: name)
         case .artist:
-            path = ["library", "artists"]
-            payload = ["foreignArtistId": item.id, "artistName": item.displayName]
+            _ = try await data(["library", "artists"], method: "POST",
+                               body: JSONEncoder().encode(["foreignArtistId": item.id, "artistName": item.displayName]))
         }
-        _ = try await data(path, method: "POST", body: JSONEncoder().encode(payload))
+    }
+
+    func requestAlbum(id: String, title: String, artistMbid: String, artistName: String) async throws {
+        let payload = ["albumMbid": id, "albumName": title, "artistMbid": artistMbid, "artistName": artistName]
+        _ = try await data(["library", "albums", "request"], method: "POST", body: JSONEncoder().encode(payload))
+    }
+
+    func libraryArtist(mbid: String) async throws -> AurralArtist? {
+        do {
+            return try await JSONDecoder().decode(AurralArtist.self, from: data(["library", "artists", mbid]))
+        } catch let error as ResponseError where error.status == 404 {
+            return nil
+        }
+    }
+
+    func addArtist(mbid: String, name: String) async throws -> AurralArtist {
+        struct Result: Decodable { let artist: AurralArtist }
+        let body = try JSONEncoder().encode(["foreignArtistId": mbid, "artistName": name])
+        return try await JSONDecoder().decode(Result.self, from: data(["library", "artists"], method: "POST", body: body)).artist
+    }
+
+    struct ArtistRemoval: Decodable { let remains: Bool? }
+
+    func deleteArtist(_ artist: AurralArtist) async throws -> ArtistRemoval {
+        let reference = artist.mbid.flatMap { $0.isEmpty ? nil : $0 } ?? artist.id
+        let result = try await data(["library", "artists", reference], method: "DELETE",
+                                    query: [.init(name: "deleteFiles", value: "false")])
+        return try JSONDecoder().decode(ArtistRemoval.self, from: result)
+    }
+
+    func monitoring(mbid: String) async throws -> AurralMonitoring {
+        try await JSONDecoder().decode(AurralMonitoring.self, from: data(["library", "artists", mbid, "monitoring"]))
+    }
+
+    func previewMonitoring(_ draft: AurralMonitoring, mbid: String) async throws -> AurralMonitoringPlan {
+        struct Result: Decodable { let monitoring: AurralMonitoringPlan }
+        let body = try JSONEncoder().encode(["monitoring": draft.payload])
+        return try await JSONDecoder().decode(Result.self, from: data(["library", "artists", mbid, "monitoring", "preview"],
+                                                                       method: "POST", body: body)).monitoring
+    }
+
+    func saveMonitoring(_ draft: AurralMonitoring, mbid: String) async throws {
+        _ = try await data(["library", "artists", mbid], method: "PUT",
+                           body: JSONEncoder().encode(["monitoring": draft.payload]))
+    }
+
+    func exclusions(mbid: String) async throws -> [AurralExclusion] {
+        try await JSONDecoder().decode([AurralExclusion].self, from: data(["library", "monitoring", "exclusions"],
+                                                                         query: [.init(name: "artistMbid", value: mbid)]))
+    }
+
+    func allowAgain(_ exclusion: AurralExclusion) async throws {
+        _ = try await data(["library", "monitoring", "exclusions", String(exclusion.id)], method: "DELETE")
+    }
+
+    func setAlbumMonitoring(_ monitored: Bool, id: String) async throws {
+        _ = try await data(["library", "albums", id], method: "PUT", body: JSONEncoder().encode(["monitored": monitored]))
+    }
+
+    func missingReleases(mbid: String, artistID: String) async throws -> [AurralReleaseGroup] {
+        struct Discography: Decodable {
+            let releases: [AurralReleaseGroup]
+            enum CodingKeys: String, CodingKey { case releases = "release-groups" }
+        }
+        async let albums = albums(for: artistID)
+        let result = try await JSONDecoder().decode(Discography.self, from: data(["artists", mbid], query: [.init(name: "mode", value: "core")]))
+        let present = try await Set(albums.flatMap { [$0.mbid, $0.releaseGroupMbid].compactMap { $0?.lowercased() } })
+        return result.releases.filter { !present.contains($0.id.lowercased()) }
     }
 
     func flows() async throws -> [AurralFlow] {

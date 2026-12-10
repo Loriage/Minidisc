@@ -1457,58 +1457,6 @@
         }
       }
     },
-    "Featured": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "À la une"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Im Fokus"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Στο επίκεντρο"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Destacado"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In evidenza"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "注目の作品"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "精选推荐"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "精選推薦"
-          }
-        }
-      }
-    },
     "Featuring %@": {
       "localizations": {
         "fr": {
@@ -2138,37 +2086,37 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suivi"
+            "value": "Suivre"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Überwachung"
+            "value": "Überwachen"
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Παρακολούθηση"
+            "value": "Παρακολούθησε"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seguimiento"
+            "value": "Supervisar"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Monitoraggio"
+            "value": "Monitora"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "モニタリング"
+            "value": "モニターする"
           }
         },
         "zh-Hans": {
@@ -2181,6 +2129,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "監控"
+          }
+        }
+      }
+    },
+    "Monitoring settings": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réglages du suivi"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Überwachungseinstellungen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ρυθμίσεις παρακολούθησης"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes de seguimiento"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impostazioni di monitoraggio"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モニタリング設定"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "监控设置"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "監控設定"
           }
         }
       }

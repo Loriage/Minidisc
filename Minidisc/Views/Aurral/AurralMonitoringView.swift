@@ -16,7 +16,7 @@ struct AurralMonitoringView: View {
                                action: .init(label: "Retry") { Task { await load() } })
             } else { LoadingStateView() }
         }
-        .navigationTitle(Text("Monitoring", tableName: "Aurral"))
+        .navigationTitle(Text("Monitoring settings", tableName: "Aurral"))
         .navigationBarTitleDisplayModeInline()
         .task { await load() }
     }

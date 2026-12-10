@@ -35,9 +35,6 @@ struct AurralArtistSections: View {
                     } label: { card }
                 } else { card }
             }
-            if let pick = catalog.featured(excluding: Set(byRelease.keys)) {
-                releases(.init("Featured", table: "Aurral"), [pick], library: byRelease, style: .covers)
-            }
         }
         releases("Albums", albums, library: byRelease)
         releases(.init("Singles and EPs", table: "Aurral"), singles, library: byRelease)
@@ -76,7 +73,7 @@ struct AurralArtistSections: View {
     }
 
     private func releases(_ title: LocalizedStringResource, _ items: [AurralReleaseGroup],
-                          library: [String: AurralLibraryAlbum], style: AurralShelfStyle = .rows,
+                          library: [String: AurralLibraryAlbum],
                           showArtist: Bool = false, moreAppearancesFor mbid: String? = nil) -> some View {
         let next: AurralNextCatalogPage<AurralReleaseGroup>? = mbid.map { id in
             { items in
@@ -84,7 +81,7 @@ struct AurralArtistSections: View {
                 return (page.items, page.hasMore)
             }
         }
-        return shelf(title, items: items, style: style, nextPage: next) { release, style in
+        return shelf(title, items: items, style: .rows, nextPage: next) { release, style in
             let owned = library[release.id.lowercased()]
             releaseCard(style: style, title: release.title, subtitle: showArtist ? release.credits?.first?.name ?? release.year : release.year,
                         source: .catalog(id: release.id, title: release.title, cover: release.coverUrl, credit: release.credits?.first),

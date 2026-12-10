@@ -313,6 +313,13 @@ actor AurralClient {
                            body: JSONEncoder().encode(["monitoring": draft.payload]))
     }
 
+    func setArtistMonitoring(_ enabled: Bool, mbid: String) async throws {
+        var current = try await monitoring(mbid: mbid)
+        guard current.monitored != enabled else { return }
+        current.monitored = enabled
+        try await saveMonitoring(current, mbid: mbid)
+    }
+
     func exclusions(mbid: String) async throws -> [AurralExclusion] {
         try await JSONDecoder().decode([AurralExclusion].self, from: data(["library", "monitoring", "exclusions"],
                                                                          query: [.init(name: "artistMbid", value: mbid)]))

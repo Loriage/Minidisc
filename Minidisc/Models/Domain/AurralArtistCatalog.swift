@@ -6,7 +6,6 @@ nonisolated struct AurralReleaseGroup: Decodable, Identifiable, Sendable {
     let date: String?
     let type: String?
     let secondaryTypes: [String]?
-    let listenerCount: Int?
     let coverUrl: String?
     let credits: [Credit]?
 
@@ -17,7 +16,7 @@ nonisolated struct AurralReleaseGroup: Decodable, Identifiable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, listenerCount, coverUrl
+        case id, title, coverUrl
         case date = "first-release-date", type = "primary-type", secondaryTypes = "secondary-types", credits = "artist-credit"
     }
 
@@ -32,11 +31,6 @@ nonisolated struct AurralReleaseGroup: Decodable, Identifiable, Sendable {
         case "Single", "EP": return .singles
         default: return nil
         }
-    }
-
-    fileprivate var featuredRank: Int {
-        guard secondaryTypes?.isEmpty != false else { return 3 }
-        return ["Album", "EP", "Single"].firstIndex(of: type ?? "") ?? 3
     }
 }
 
@@ -85,16 +79,6 @@ nonisolated struct AurralArtistCatalog: Decodable, Sendable {
         let all = releases.filter { $0.category == category }
         let studio = all.filter { ($0.secondaryTypes ?? []).allSatisfy { $0 == "Compilation" } }
         return (studio.isEmpty ? all : studio).sorted { ($0.date ?? "") > ($1.date ?? "") }
-    }
-
-    func featured(excluding ids: Set<String>) -> AurralReleaseGroup? {
-        releases.filter { !ids.contains($0.id.lowercased()) }.min {
-            if $0.featuredRank != $1.featuredRank { return $0.featuredRank < $1.featuredRank }
-            if ($0.listenerCount ?? 0) != ($1.listenerCount ?? 0) {
-                return ($0.listenerCount ?? 0) > ($1.listenerCount ?? 0)
-            }
-            return ($0.date ?? "") > ($1.date ?? "")
-        }
     }
 }
 

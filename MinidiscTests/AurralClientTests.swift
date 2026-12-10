@@ -86,14 +86,19 @@ struct AurralClientTests {
         try await client.saveMonitoring(draft, mbid: "a")
     }
 
+    @Test func quickMonitoringUsesServerDefaultsAndLeavesAnActiveArtistAlone() async throws {
+        let api = client()
+        try await api.setArtistMonitoring(true, mbid: "a")
+        try await api.setArtistMonitoring(true, mbid: "already-monitored")
+        try await api.setArtistMonitoring(false, mbid: "already-monitored")
+    }
+
     @Test func artistCatalogIncludesReleasesWithoutLibraryAlbums() async throws {
         let client = client()
         let catalog = try await client.artistCatalog(mbid: "catalog", name: "Artist")
         #expect(catalog.releases(in: .albums).map(\.title) == ["Studio"])
         #expect(catalog.releases(in: .singles).map(\.title) == ["EP"])
         #expect(catalog.releases(in: .compilations).map(\.title) == ["Compilation"])
-        #expect(catalog.featured(excluding: [])?.title == "Studio")
-        #expect(catalog.featured(excluding: ["1"])?.title == "EP")
         #expect(catalog.topTracks.first?.title == "Song")
         #expect(catalog.similar.first?.name == "Related")
         #expect(!catalog.isEmpty)
@@ -212,10 +217,10 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
         case ("GET", "/aurral/api/artists/catalog") where url.query?.contains("appearsOnLimit=24") == true:
             return (200, """
             {"id":"catalog","release-groups":[
-                {"id":"1","title":"Studio","primary-type":"Album","listenerCount":100},
+                {"id":"1","title":"Studio","primary-type":"Album"},
                 {"id":"2","title":"EP","primary-type":"EP"},
                 {"id":"3","title":"Compilation","primary-type":"Album","secondary-types":["Compilation"]},
-                {"id":"4","title":"Soundtrack","primary-type":"Album","secondary-types":["Soundtrack"],"listenerCount":900}],
+                {"id":"4","title":"Soundtrack","primary-type":"Album","secondary-types":["Soundtrack"]}],
              "appears-on-release-groups":[],"appears-on-has-more":true,"topTracks":[{"id":"s","title":"Song"}],
              "similar":[{"id":"artist","name":"Related"}],"genres":[],
              "links":[{"target":"https://artist.example"},{"target":"https://artist.example"},{"target":"file:///local"}]}
@@ -228,9 +233,15 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
             return (200, #"{"release-groups":[{"id":"present","title":"Release"},{"id":"rg","title":"Album"}]}"#)
         case ("GET", "/aurral/api/library/artists/a/monitoring"):
             return (200, #"{"monitored":false,"useDefault":true,"defaultRules":{"catalog":"latest","latestCount":1,"newReleases":true,"types":["album"],"extraTypes":[],"edition":"standard","topTracks":0}}"#)
+        case ("GET", "/aurral/api/library/artists/already-monitored/monitoring"):
+            return (200, #"{"monitored":true,"useDefault":false,"defaultRules":{"catalog":"all","latestCount":1,"newReleases":true,"types":["album"],"extraTypes":[],"edition":"standard","topTracks":0}}"#)
+        case ("PUT", "/aurral/api/library/artists/already-monitored") where (body["monitoring"] as? NSDictionary) == ["monitored":false]:
+            return (200, "{}")
         case ("POST", "/aurral/api/library/artists/a/monitoring/preview"), ("PUT", "/aurral/api/library/artists/a"):
             let monitoring = body["monitoring"] as? NSDictionary
-            if method == "PUT", monitoring == ["monitored":false] { return (200, "{}") }
+            if method == "PUT", monitoring == ["monitored":false] || monitoring == ["monitored":true, "useDefault":true] {
+                return (200, "{}")
+            }
             guard monitoring?["monitored"] as? Bool == true, monitoring?["useDefault"] as? Bool == false,
                   (monitoring?["rules"] as? NSDictionary)?["latestCount"] as? Int == 3 else { break }
             return (200, #"{"monitoring":{"releases":[{"title":"Planned album"}],"skipped":[{"title":"Owned","reason":"complete"}]}}"#)

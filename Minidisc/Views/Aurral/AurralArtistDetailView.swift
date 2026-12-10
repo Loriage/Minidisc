@@ -20,11 +20,12 @@ struct AurralArtistDetailView: View {
     @State private var loadRevision = 0
 
     private var mbid: String? { artist.mbid.flatMap { UUID(uuidString: $0) == nil ? nil : $0 } }
+    private var isMonitored: Bool? { monitored ?? artist.monitored }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: MinidiscSpacing.l) {
-                ArtistDiscographyHeader(name: artist.artistName, monitored: monitored ?? artist.monitored,
+                ArtistDiscographyHeader(name: artist.artistName, monitored: isMonitored,
                                         albumCount: catalog?.releases(in: .albums).count ?? (mbid == nil ? artist.statistics?.albumCount ?? albums?.count : nil)) {
                     AurralArtistArtwork(artist: artist, client: client)
                 }
@@ -45,13 +46,15 @@ struct AurralArtistDetailView: View {
                 } else if let mbid, user.canChangeMonitoring || user.canRequestAlbums {
                     HStack(spacing: MinidiscSpacing.m) {
                         if user.canChangeMonitoring {
-                            NavigationLink {
-                                AurralMonitoringView(mbid: mbid, client: client) { value in
-                                    monitored = value
-                                    notifyChange()
-                                    Task { await load() }
-                                }
-                            } label: { action("Monitoring", icon: "bookmark") }
+                            let active = isMonitored == true
+                            Button {
+                                Task { await setArtistMonitoring(!active, mbid: mbid) }
+                            } label: {
+                                action(active ? "Monitored" : .init("Monitoring", table: "Aurral"),
+                                       icon: active ? "bookmark.fill" : "bookmark")
+                            }
+                            .accessibilityAddTraits(active ? .isSelected : [])
+                            .disabled(pending || isMonitored == nil)
                         }
                         if user.canRequestAlbums {
                             NavigationLink {
@@ -59,7 +62,7 @@ struct AurralArtistDetailView: View {
                                     notifyChange()
                                     await load()
                                 }
-                            } label: { action("Request an album", icon: "plus") }
+                            } label: { action(.init("Request an album", table: "Aurral"), icon: "plus") }
                         }
                     }
                     .buttonStyle(.bordered)
@@ -92,6 +95,13 @@ struct AurralArtistDetailView: View {
             if user.canDeleteArtist || mbid != nil {
                 ToolbarItem(placement: .primaryAction) {
                     Menu("More options", systemImage: "ellipsis") {
+                        if addToLibrary == nil, user.canChangeMonitoring, let mbid {
+                            NavigationLink {
+                                AurralMonitoringView(mbid: mbid, client: client, onSave: didChangeMonitoring)
+                            } label: {
+                                Label { Text("Monitoring settings", tableName: "Aurral") } icon: { Image(systemName: "slider.horizontal.3") }
+                            }
+                        }
                         if let mbid, let url = URL(string: "https://musicbrainz.org/artist/" + mbid) {
                             Link(destination: url) { Label("Open in MusicBrainz", systemImage: "arrow.up.right.square") }
                         }
@@ -115,8 +125,8 @@ struct AurralArtistDetailView: View {
         .refreshable { await refresh() }
     }
 
-    private func action(_ title: LocalizedStringKey, icon: String) -> some View {
-        Label { Text(title, tableName: "Aurral") } icon: { Image(systemName: icon) }
+    private func action(_ title: LocalizedStringResource, icon: String) -> some View {
+        Label { Text(title) } icon: { Image(systemName: icon) }
             .frame(maxWidth: .infinity).padding(.vertical, MinidiscSpacing.s)
     }
 
@@ -124,7 +134,8 @@ struct AurralArtistDetailView: View {
         async let owned: Void = load()
         async let details: Void = loadCatalog()
         async let featuring: Void = loadPlaylists()
-        _ = await (owned, details, featuring)
+        async let status: Void = loadArtistMonitoring()
+        _ = await (owned, details, featuring, status)
     }
 
     private func loadCatalog() async {
@@ -170,6 +181,34 @@ struct AurralArtistDetailView: View {
             }
             error = nil
         } catch { if !Task.isCancelled, current == loadRevision { self.error = error.localizedDescription } }
+    }
+
+    private func loadArtistMonitoring() async {
+        guard addToLibrary == nil, user.canChangeMonitoring, let mbid, !pending else { return }
+        let previous = monitored
+        do {
+            let state = try await client.monitoring(mbid: mbid)
+            guard !Task.isCancelled, !pending, monitored == previous else { return }
+            monitored = state.monitored
+        } catch {
+            if isMonitored == nil, !Task.isCancelled { actionError = error.localizedDescription }
+        }
+    }
+
+    private func setArtistMonitoring(_ enabled: Bool, mbid: String) async {
+        guard !pending else { return }
+        pending = true
+        defer { pending = false }
+        do {
+            try await client.setArtistMonitoring(enabled, mbid: mbid)
+            didChangeMonitoring(enabled)
+        } catch { actionError = error.localizedDescription }
+    }
+
+    private func didChangeMonitoring(_ enabled: Bool) {
+        monitored = enabled
+        notifyChange()
+        Task { await load() }
     }
 
     private func toggle(_ id: String, to value: Bool) async {

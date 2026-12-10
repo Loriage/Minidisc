@@ -71,10 +71,23 @@ struct AurralAlbumArtwork: View {
 struct AurralSearchArtwork: View {
     let item: AurralSearchItem
     let client: AurralClient
+    var body: some View {
+        AurralCatalogArtwork(source: item.coverUrl ?? item.imageUrl,
+                            symbol: item.type == .artist ? "music.mic" : "opticaldisc", client: client)
+    }
+}
+
+struct AurralCatalogArtwork: View {
+    let source: String?
+    let symbol: String
+    let client: AurralClient
     @State private var privateImage: UIImage?
 
     var body: some View {
-        let url: URL? = (item.coverUrl ?? item.imageUrl).flatMap { source in
+        let url: URL? = source.flatMap { source in
+            if source.hasPrefix("/api/") {
+                return URL(string: String(source.dropFirst()), relativeTo: client.baseURL.appendingPathComponent(""))?.absoluteURL
+            }
             guard let url = URL(string: source, relativeTo: client.baseURL.appendingPathComponent(""))?.absoluteURL,
                   let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme) else { return nil }
             return url
@@ -84,7 +97,7 @@ struct AurralSearchArtwork: View {
             if let privateImage { Image(uiImage: privateImage).resizable().scaledToFill() }
             else {
                 ExternalCoverView(url: isPrivate ? nil : url) {
-                    AurralArtwork.placeholder(item.type == .artist ? "music.mic" : "opticaldisc")
+                    AurralArtwork.placeholder(symbol)
                 }
             }
         }

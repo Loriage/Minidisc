@@ -86,6 +86,23 @@ struct AurralClientTests {
         try await client.saveMonitoring(draft, mbid: "a")
     }
 
+    @Test func artistCatalogIncludesReleasesWithoutLibraryAlbums() async throws {
+        let client = client()
+        let catalog = try await client.artistCatalog(mbid: "catalog", name: "Artist")
+        #expect(catalog.releases(in: .albums).map(\.title) == ["Studio"])
+        #expect(catalog.releases(in: .singles).map(\.title) == ["EP"])
+        #expect(catalog.releases(in: .compilations).map(\.title) == ["Compilation"])
+        #expect(catalog.featured(excluding: [])?.title == "Studio")
+        #expect(catalog.featured(excluding: ["1"])?.title == "EP")
+        #expect(catalog.topTracks.first?.title == "Song")
+        #expect(catalog.similar.first?.name == "Related")
+        #expect(catalog.externalLinks.count == 1)
+        #expect(try await client.artistPlaylists(mbid: "catalog", name: "Artist").first?.name == "Mix")
+        let page = try await client.moreAppearances(mbid: "catalog", excluding: ["first"])
+        #expect(page.items.map(\.title) == ["Collaboration"])
+        #expect(!page.hasMore)
+    }
+
     @Test func deniedRequestSurfacesTheServerMessage() async throws {
         do {
             try await client().deleteFlow(id: "other")
@@ -146,6 +163,21 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
             return (201, #"{"artist":{"id":"52","mbid":"a","artistName":"Artist"}}"#)
         case ("GET", "/aurral/api/library/artists/absent"): return (404, "{}")
         case ("GET", "/aurral/api/library/artists/a"): return (200, #"{"id":"52","mbid":"a","artistName":"Artist"}"#)
+        case ("GET", "/aurral/api/artists/catalog") where url.query?.contains("appearsOnLimit=24") == true:
+            return (200, """
+            {"id":"catalog","release-groups":[
+                {"id":"1","title":"Studio","primary-type":"Album","listenerCount":100},
+                {"id":"2","title":"EP","primary-type":"EP"},
+                {"id":"3","title":"Compilation","primary-type":"Album","secondary-types":["Compilation"]},
+                {"id":"4","title":"Soundtrack","primary-type":"Album","secondary-types":["Soundtrack"],"listenerCount":900}],
+             "appears-on-release-groups":[],"appears-on-has-more":true,"topTracks":[{"id":"s","title":"Song"}],
+             "similar":[{"id":"artist","name":"Related"}],"genres":[],
+             "links":[{"target":"https://artist.example"},{"target":"https://artist.example"},{"target":"file:///local"}]}
+            """)
+        case ("GET", "/aurral/api/artists/catalog/playlists") where url.query == "artistName=Artist":
+            return (200, #"{"playlists":[{"id":"7","name":"Mix","provider":"deezer"}]}"#)
+        case ("POST", "/aurral/api/artists/catalog/appears-on") where body["excludeIds"] as? [String] == ["first"]:
+            return (200, #"{"items":[{"id":"second","title":"Collaboration"}],"hasMore":false}"#)
         case ("GET", "/aurral/api/artists/a") where url.query == "mode=core":
             return (200, #"{"release-groups":[{"id":"present","title":"Release"},{"id":"rg","title":"Album"}]}"#)
         case ("GET", "/aurral/api/library/artists/a/monitoring"):

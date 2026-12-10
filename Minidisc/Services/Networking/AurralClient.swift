@@ -101,7 +101,17 @@ actor AurralClient {
         func urlSession(_ session: URLSession, task: URLSessionTask,
                         willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                         completionHandler: @escaping (URLRequest?) -> Void) {
-            completionHandler(nil)
+            guard let original = task.originalRequest, original.httpMethod == "GET",
+                  original.value(forHTTPHeaderField: "Accept") == "image/*",
+                  let url = request.url, url.scheme?.lowercased() == "https",
+                  url.user == nil, url.password == nil else {
+                completionHandler(nil)
+                return
+            }
+            var image = URLRequest(url: url)
+            image.setValue("image/*", forHTTPHeaderField: "Accept")
+            image.httpShouldHandleCookies = false
+            completionHandler(image)
         }
     }
 
@@ -314,6 +324,45 @@ actor AurralClient {
 
     func setAlbumMonitoring(_ monitored: Bool, id: String) async throws {
         _ = try await data(["library", "albums", id], method: "PUT", body: JSONEncoder().encode(["monitored": monitored]))
+    }
+
+    func artistCatalog(mbid: String, name: String) async throws -> AurralArtistCatalog {
+        let query = [URLQueryItem(name: "artistName", value: name), .init(name: "appearsOnLimit", value: "24")]
+        return try await JSONDecoder().decode(AurralArtistCatalog.self, from: data(["artists", mbid], query: query))
+    }
+
+    func popularTracks(mbid: String, name: String) async throws -> [AurralArtistCatalog.Track] {
+        struct Response: Decodable { let tracks: [AurralArtistCatalog.Track] }
+        let query = [URLQueryItem(name: "artistName", value: name)]
+        return try await JSONDecoder().decode(Response.self, from: data(["artists", mbid, "preview"], query: query)).tracks
+    }
+
+    func relatedArtists(mbid: String, name: String) async throws -> [AurralArtistCatalog.RelatedArtist] {
+        struct Response: Decodable { let artists: [AurralArtistCatalog.RelatedArtist] }
+        let query = [URLQueryItem(name: "artistName", value: name)]
+        return try await JSONDecoder().decode(Response.self, from: data(["artists", mbid, "similar"], query: query)).artists
+    }
+
+    struct AppearancesPage: Decodable {
+        let items: [AurralReleaseGroup]
+        let hasMore: Bool
+    }
+
+    func moreAppearances(mbid: String, excluding ids: [String]) async throws -> AppearancesPage {
+        struct PageRequest: Encodable {
+            let offset: Int
+            let limit: Int
+            let excludeIds: [String]
+        }
+        let body = try JSONEncoder().encode(PageRequest(offset: ids.count, limit: 24, excludeIds: ids))
+        return try await JSONDecoder().decode(AppearancesPage.self, from: data(["artists", mbid, "appears-on"],
+                                                                              method: "POST", body: body))
+    }
+
+    func artistPlaylists(mbid: String, name: String) async throws -> [AurralArtistPlaylist] {
+        struct Response: Decodable { let playlists: [AurralArtistPlaylist] }
+        let query = [URLQueryItem(name: "artistName", value: name)]
+        return try await JSONDecoder().decode(Response.self, from: data(["artists", mbid, "playlists"], query: query)).playlists
     }
 
     func missingReleases(mbid: String, artistID: String) async throws -> [AurralReleaseGroup] {

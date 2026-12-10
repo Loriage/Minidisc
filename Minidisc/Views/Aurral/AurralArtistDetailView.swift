@@ -4,9 +4,14 @@ struct AurralArtistDetailView: View {
     let artist: AurralArtist
     let client: AurralClient
     let user: AurralUser
+    var addToLibrary: (() async throws -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appContainer) private var container
     @State private var albums: [AurralLibraryAlbum]?
+    @State private var catalog: AurralArtistCatalog?
+    @State private var playlists: [AurralArtistPlaylist] = []
+    @State private var catalogError: String?
+    @State private var playlistsError: String?
     @State private var error: String?
     @State private var actionError: String?
     @State private var monitored: Bool?
@@ -20,10 +25,24 @@ struct AurralArtistDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: MinidiscSpacing.l) {
                 ArtistDiscographyHeader(name: artist.artistName, monitored: monitored ?? artist.monitored,
-                                        albumCount: artist.statistics?.albumCount ?? albums?.count) {
+                                        albumCount: catalog?.releases(in: .albums).count ?? (mbid == nil ? artist.statistics?.albumCount ?? albums?.count : nil)) {
                     AurralArtistArtwork(artist: artist, client: client)
                 }
-                if let mbid, user.canChangeMonitoring || user.canRequestAlbums {
+                .padding(.horizontal, MinidiscSpacing.l)
+                if let addToLibrary {
+                    if user.canRequestArtists {
+                        Button {
+                            Task {
+                                guard !pending else { return }
+                                pending = true
+                                defer { pending = false }
+                                do { try await addToLibrary() } catch { actionError = error.localizedDescription }
+                            }
+                        } label: { Label { Text("Add to Aurral", tableName: "Aurral") } icon: { Image(systemName: "plus") } }
+                        .buttonStyle(.bordered).tint(.minidiscAccent).disabled(pending)
+                        .padding(.horizontal, MinidiscSpacing.l)
+                    }
+                } else if let mbid, user.canChangeMonitoring || user.canRequestAlbums {
                     HStack(spacing: MinidiscSpacing.m) {
                         if user.canChangeMonitoring {
                             NavigationLink {
@@ -45,28 +64,27 @@ struct AurralArtistDetailView: View {
                     }
                     .buttonStyle(.bordered)
                     .tint(.minidiscAccent)
+                    .padding(.horizontal, MinidiscSpacing.l)
                 }
-                VStack(alignment: .leading, spacing: MinidiscSpacing.s) {
-                    Text("Albums").font(.minidiscShelfTitle)
-                    if let error {
-                        Text(verbatim: error).font(.minidiscCaption).foregroundStyle(.orange)
-                        Button("Retry") { Task { await load() } }
-                    } else if let albums {
-                        if albums.isEmpty {
-                            Text("No albums.").font(.minidiscCaption).foregroundStyle(.secondary)
-                        }
-                        LazyVStack(spacing: 0) {
-                            ForEach(albums) { album in
-                                albumRow(album)
-                                if album.id != albums.last?.id { Divider() }
-                            }
-                        }
-                    } else {
-                        ProgressView().frame(maxWidth: .infinity)
-                    }
+                if let message = catalogError ?? error ?? playlistsError {
+                    VStack(alignment: .leading) {
+                        Text(verbatim: message).font(.minidiscCaption).foregroundStyle(.secondary)
+                        Button("Retry") { Task { await refresh() } }
+                    }.padding(.horizontal, MinidiscSpacing.l)
+                }
+                if mbid != nil, catalog == nil && catalogError == nil {
+                    ProgressView().frame(maxWidth: .infinity)
+                }
+                AurralArtistSections(name: artist.artistName, catalog: catalog, playlists: playlists,
+                                     library: albums ?? [], client: client, canMonitor: user.canChangeMonitoring,
+                                     pending: pending) { album in
+                    Task { await toggle(album.id, to: album.monitored != true) }
+                }
+                if albums?.isEmpty == true && (mbid == nil || catalog?.isEmpty == true) && playlists.isEmpty && playlistsError == nil {
+                    ContentUnavailableView("No results", systemImage: "music.mic")
                 }
             }
-            .padding(MinidiscSpacing.l)
+            .padding(.vertical, MinidiscSpacing.l)
         }
         .navigationTitle(Text(verbatim: artist.artistName))
         .navigationBarTitleDisplayModeInline()
@@ -77,7 +95,7 @@ struct AurralArtistDetailView: View {
                         if let mbid, let url = URL(string: "https://musicbrainz.org/artist/" + mbid) {
                             Link(destination: url) { Label("Open in MusicBrainz", systemImage: "arrow.up.right.square") }
                         }
-                        if user.canDeleteArtist {
+                        if addToLibrary == nil && user.canDeleteArtist {
                             Button(role: .destructive) { confirmingRemoval = true } label: {
                                 Label { Text("Remove from Aurral", tableName: "Aurral") } icon: { Image(systemName: "trash") }
                             }
@@ -93,8 +111,8 @@ struct AurralArtistDetailView: View {
         .alert("Error", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
             Button("OK") {}
         } message: { Text(verbatim: actionError ?? "") }
-        .task { await load() }
-        .refreshable { await load() }
+        .task(id: artist.id) { await refresh() }
+        .refreshable { await refresh() }
     }
 
     private func action(_ title: LocalizedStringKey, icon: String) -> some View {
@@ -102,27 +120,45 @@ struct AurralArtistDetailView: View {
             .frame(maxWidth: .infinity).padding(.vertical, MinidiscSpacing.s)
     }
 
-    private func albumRow(_ album: AurralLibraryAlbum) -> some View {
-        HStack(spacing: MinidiscSpacing.m) {
-            DiscographyAlbumLabel(title: album.albumName, year: album.releaseDate.map { String($0.prefix(4)) },
-                                  trackProgress: album.trackProgress) {
-                AurralAlbumArtwork(albumID: album.id, client: client)
+    private func refresh() async {
+        async let owned: Void = load()
+        async let details: Void = loadCatalog()
+        async let featuring: Void = loadPlaylists()
+        _ = await (owned, details, featuring)
+    }
+
+    private func loadCatalog() async {
+        guard let mbid else { return }
+        do {
+            let result = try await client.artistCatalog(mbid: mbid, name: artist.artistName)
+            try Task.checkCancellation()
+            catalog = result
+            catalogError = nil
+            if result.topTracks.isEmpty {
+                let tracks = try await client.popularTracks(mbid: mbid, name: artist.artistName)
+                try Task.checkCancellation()
+                catalog?.topTracks = tracks
             }
-            if user.canChangeMonitoring, let value = album.monitored {
-                Button { Task { await toggle(album.id, to: !value) } } label: {
-                    Image(systemName: value ? "bookmark.fill" : "bookmark")
-                        .font(.title3).foregroundStyle(value ? Color.minidiscAccent : .secondary)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(value ? "Stop monitoring" : "Monitor")
-                .accessibilityHint(Text(verbatim: album.albumName))
-                .disabled(pending)
+            if result.similar.isEmpty {
+                let artists = try await client.relatedArtists(mbid: mbid, name: artist.artistName)
+                try Task.checkCancellation()
+                catalog?.similar = artists
             }
-        }.padding(.vertical, MinidiscSpacing.s)
+        } catch { if !Task.isCancelled { catalogError = error.localizedDescription } }
+    }
+
+    private func loadPlaylists() async {
+        guard let mbid else { return }
+        do {
+            let result = try await client.artistPlaylists(mbid: mbid, name: artist.artistName)
+            try Task.checkCancellation()
+            playlists = result
+            playlistsError = nil
+        } catch { if !Task.isCancelled { playlistsError = error.localizedDescription } }
     }
 
     private func load() async {
+        guard addToLibrary == nil else { albums = []; return }
         loadRevision += 1
         let current = loadRevision
         do {

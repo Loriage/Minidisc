@@ -7,7 +7,6 @@ struct AurralArtistShortcut: View {
     @State private var artist: AurralArtist?
     @State private var user: AurralUser?
     @State private var error: String?
-    @State private var busy = false
     @State private var revision = 0
 
     var body: some View {
@@ -16,27 +15,16 @@ struct AurralArtistShortcut: View {
                 AurralArtistDetailView(artist: artist, client: client, user: user)
             } else if let user, mbid.flatMap(UUID.init(uuidString:)) == nil {
                 AurralArtistPicker(name: name, client: client, user: user)
-            } else {
-                Group {
-                    if let error {
-                        EmptyStateView(systemImage: "exclamationmark.triangle", title: LocalizedStringKey(error),
-                                       action: .init(label: "Retry") { revision += 1 })
-                    } else if let user {
-                        ContentUnavailableView {
-                            Label { Text(verbatim: name) } icon: { Image(systemName: "music.mic") }
-                        } description: {
-                            Text("Not in the Aurral library", tableName: "Aurral")
-                        } actions: {
-                            if user.canRequestArtists, let mbid {
-                                Button { Task { await add(mbid) } } label: { Text("Add to Aurral", tableName: "Aurral") }
-                                    .buttonStyle(.borderedProminent).disabled(busy)
-                            }
-                        }
-                    } else { LoadingStateView() }
+            } else if let error {
+                EmptyStateView(systemImage: "exclamationmark.triangle", title: LocalizedStringKey(error),
+                               action: .init(label: "Retry") { revision += 1 })
+            } else if let user, let mbid {
+                let entry = AurralArtist(id: mbid, mbid: mbid, artistName: name, monitored: nil, statistics: nil, images: nil)
+                AurralArtistDetailView(artist: entry, client: client, user: user) {
+                    artist = try await client.addArtist(mbid: mbid, name: name)
+                    NotificationCenter.default.post(name: .aurralLibraryDidChange, object: client)
                 }
-                .navigationTitle(Text("Manage in Aurral", tableName: "Aurral"))
-                .navigationBarTitleDisplayModeInline()
-            }
+            } else { LoadingStateView() }
         }
         .task(id: revision) {
             do {
@@ -46,16 +34,6 @@ struct AurralArtistShortcut: View {
                 user = account
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
-    }
-
-    private func add(_ id: String) async {
-        guard !busy else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            artist = try await client.addArtist(mbid: id, name: name)
-            NotificationCenter.default.post(name: .aurralLibraryDidChange, object: client)
-        } catch { self.error = error.localizedDescription }
     }
 }
 

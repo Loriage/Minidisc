@@ -36,6 +36,8 @@ nonisolated struct AurralLibraryAlbum: Decodable, Identifiable, Sendable {
     let releaseDate: String?
     let statistics: Statistics?
 
+    var catalogIDs: Set<String> { Set([mbid, releaseGroupMbid].compactMap { $0?.lowercased() }) }
+
     var trackProgress: String? {
         guard let total = statistics?.trackCount, total > 0, let available = statistics?.trackFileCount else { return nil }
         return "\(available)/\(total)"

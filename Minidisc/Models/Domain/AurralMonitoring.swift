@@ -53,15 +53,6 @@ nonisolated struct AurralExclusion: Decodable, Identifiable, Sendable {
     let title: String
 }
 
-nonisolated struct AurralReleaseGroup: Decodable, Identifiable, Sendable {
-    let id: String
-    let title: String
-    let date: String?
-    enum CodingKeys: String, CodingKey {
-        case id, title
-        case date = "first-release-date"
-    }
-}
 
 extension Notification.Name {
     static let aurralLibraryDidChange = Notification.Name("minidisc.aurralLibraryDidChange")

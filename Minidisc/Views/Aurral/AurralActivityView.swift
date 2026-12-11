@@ -90,7 +90,12 @@ struct AurralActivityView: View {
                     }
                     .buttonStyle(.plain)
                 }
-            } header: { Text(title) }
+            } header: {
+                Text(title)
+                    .font(.minidiscShelfTitle)
+                    .foregroundStyle(MinidiscColors.textPrimary)
+                    .textCase(nil)
+            }
         }
     }
 

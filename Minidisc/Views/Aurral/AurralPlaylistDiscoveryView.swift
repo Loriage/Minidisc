@@ -42,16 +42,18 @@ struct AurralPlaylistDiscoveryView: View {
         shelf(.init("Made for you", table: "Aurral"), items: discovery.madeForYou, card: playlistCard)
         shelf(.init("Your genres", table: "Aurral"), items: discovery.editorial?.forYou ?? [], card: playlistCard)
         shelf(.init("Community", table: "Aurral"), items: discovery.community, card: playlistCard)
-        shelf(.init("Browse", table: "Aurral"), items: discovery.editorial?.browse ?? []) { category in
-            NavigationLink {
-                AurralCatalogGrid(items: category.playlists, width: cardWidth, card: playlistCard)
-                    .navigationTitle(Text(verbatim: category.name))
-                    .navigationBarTitleDisplayModeInline()
-            } label: {
-                AurralCatalogCell(grid: true, name: category.name, detail: nil) {
-                    AurralCatalogArtwork(source: category.playlists.first?.artworkUrl, symbol: "square.grid.2x2", client: client)
+        if let categories = discovery.editorial?.browse, !categories.isEmpty {
+            let title = LocalizedStringResource("Browse", table: "Aurral")
+            let previewLimit = 12
+            VStack(alignment: .leading, spacing: MinidiscSpacing.s) {
+                MinidiscCarouselHeaderLink(title, itemCount: categories.count, visibleLimit: previewLimit) {
+                    AurralCatalogGrid(items: categories, width: cardWidth) { categoryCard($0, asRow: false) }
+                        .navigationTitle(Text(title))
+                        .navigationBarTitleDisplayModeInline()
                 }
+                MinidiscPagedRows(items: Array(categories.prefix(previewLimit))) { categoryCard($0, asRow: true) }
             }
+            .buttonStyle(.plain)
         }
         if discovery.isLoading {
             ProgressView().frame(maxWidth: .infinity)
@@ -80,6 +82,21 @@ struct AurralPlaylistDiscoveryView: View {
                 }
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    private func categoryCard(_ category: AurralPlaylistShelf.Category, asRow: Bool) -> some View {
+        NavigationLink {
+            AurralCatalogGrid(items: category.playlists, width: cardWidth, card: playlistCard)
+                .navigationTitle(Text(verbatim: category.name))
+                .navigationBarTitleDisplayModeInline()
+        } label: {
+            let cover = AurralCatalogArtwork(source: category.playlists.first?.artworkUrl, symbol: "square.grid.2x2", client: client)
+            if asRow {
+                MinidiscShelfRowLabel(title: category.name, subtitle: nil) { cover }
+            } else {
+                AurralCatalogCell(grid: true, name: category.name, detail: nil) { cover }
+            }
         }
     }
 

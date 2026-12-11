@@ -566,10 +566,39 @@ actor AurralClient {
                                                                               method: "POST", body: body))
     }
 
-    func artistPlaylists(mbid: String, name: String) async throws -> [AurralArtistPlaylist] {
-        struct Response: Decodable { let playlists: [AurralArtistPlaylist] }
+    private struct PlaylistList: Decodable { let playlists: [AurralBrowsePlaylist] }
+
+    func artistPlaylists(mbid: String, name: String) async throws -> [AurralBrowsePlaylist] {
         let query = [URLQueryItem(name: "artistName", value: name)]
-        return try await JSONDecoder().decode(Response.self, from: data(["artists", mbid, "playlists"], query: query)).playlists
+        return try await JSONDecoder().decode(PlaylistList.self, from: data(["artists", mbid, "playlists"], query: query)).playlists
+    }
+
+    func madeForYouPlaylists() async throws -> [AurralBrowsePlaylist] {
+        struct Response: Decodable { let discovery, mixes: [AurralBrowsePlaylist] }
+        let result = try await JSONDecoder().decode(Response.self, from: data(["discover", "playlists", "made-for-you"]))
+        let split = result.discovery.firstIndex { $0.playlistID == "new-to-you" }.map { $0 + 1 } ?? 0
+        func isBlend(_ mix: AurralBrowsePlaylist) -> Bool {
+            mix.playlistID.hasPrefix("blend-") || mix.playlistID.hasPrefix("friend-blend-")
+        }
+        return Array(result.discovery.prefix(split)) + result.mixes.filter(isBlend)
+            + result.discovery.dropFirst(split) + result.mixes.filter { !isBlend($0) }
+    }
+
+    func playlistShelf() async throws -> AurralPlaylistShelf {
+        try await JSONDecoder().decode(AurralPlaylistShelf.self, from: data(["discover", "playlists"]))
+    }
+
+    func communityPlaylists() async throws -> [AurralBrowsePlaylist] {
+        try await JSONDecoder().decode(PlaylistList.self, from: data(["discover", "playlists", "community"])).playlists
+    }
+
+    func browsePlaylist(_ playlist: AurralBrowsePlaylist) async throws -> AurralBrowsePlaylistDetail {
+        try await JSONDecoder().decode(AurralBrowsePlaylistDetail.self,
+                                       from: data(["discover", "playlists", playlist.provider, playlist.playlistID]))
+    }
+
+    func saveBrowsePlaylist(_ playlist: AurralBrowsePlaylist) async throws {
+        _ = try await data(["discover", "playlists", playlist.provider, playlist.playlistID, "library"], method: "POST")
     }
 
     func missingReleases(mbid: String, artistID: String) async throws -> [AurralReleaseGroup] {

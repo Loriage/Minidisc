@@ -13,7 +13,7 @@ struct AurralArtistDetailView: View {
     @State private var availability = AurralLibraryAvailability()
     @State private var loadedTrackQueue = false
     @State private var loadedAlbumMatches = false
-    @State private var playlists: [AurralArtistPlaylist] = []
+    @State private var playlists: [AurralBrowsePlaylist] = []
     @State private var catalogError: String?
     @State private var playlistsError: String?
     @State private var error: String?

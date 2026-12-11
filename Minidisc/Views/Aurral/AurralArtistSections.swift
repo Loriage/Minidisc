@@ -3,7 +3,7 @@ import SwiftUI
 struct AurralArtistSections: View {
     let name: String
     let catalog: AurralArtistCatalog?
-    let playlists: [AurralArtistPlaylist]
+    let playlists: [AurralBrowsePlaylist]
     let discography: AurralArtistDiscography
     let availability: AurralLibraryAvailability
     let client: AurralClient
@@ -65,7 +65,7 @@ struct AurralArtistSections: View {
             }
         }
         shelf(.init("Featuring \(name)", table: "Aurral"), items: playlists) { playlist, _ in
-            let url = client.baseURL.appending(components: "discover", "playlists", playlist.provider, playlist.id)
+            let url = client.baseURL.appending(components: "discover", "playlists", playlist.provider, playlist.playlistID)
             Link(destination: url) {
                 AurralCatalogCell(grid: true, name: playlist.name, detail: playlist.curator) {
                     AurralCatalogArtwork(source: playlist.artworkUrl, symbol: "music.note.list", client: client)
@@ -210,12 +210,12 @@ struct AurralArtistSections: View {
 
 private enum AurralShelfStyle { case covers, rows }
 
-private typealias AurralNextCatalogPage<Item> = ([Item]) async throws -> ([Item], Bool)
+typealias AurralNextCatalogPage<Item> = ([Item]) async throws -> ([Item], Bool)
 
-private struct AurralCatalogGrid<Item: Identifiable, Card: View>: View {
+struct AurralCatalogGrid<Item: Identifiable, Card: View>: View {
     let items: [Item]
     let width: CGFloat
-    let nextPage: AurralNextCatalogPage<Item>?
+    var nextPage: AurralNextCatalogPage<Item>? = nil
     @ViewBuilder let card: (Item) -> Card
     @State private var more: [Item] = []
     @State private var finished = false

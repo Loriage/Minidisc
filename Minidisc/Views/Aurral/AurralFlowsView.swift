@@ -15,6 +15,7 @@ struct AurralFlowsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var flows: [AurralFlow]?
     @State private var templates: [AurralFlowTemplate]?
+    @State private var discovery = AurralPlaylistDiscovery()
     @State private var templateError: String?
     @State private var revision = 0
     @State private var editor: Editor?
@@ -60,6 +61,7 @@ struct AurralFlowsView: View {
                 } else if error == nil {
                     ProgressView().frame(maxWidth: .infinity)
                 }
+                AurralPlaylistDiscoveryView(client: client, discovery: discovery)
             }
             .padding(.vertical, MinidiscSpacing.l)
         }
@@ -72,8 +74,8 @@ struct AurralFlowsView: View {
                 Label { Text("Create Flow", tableName: "Aurral") } icon: { Image(systemName: "plus") }
             }
         }
-        .task { await reload() }
-        .refreshable { await reload() }
+        .task { await loadPage() }
+        .refreshable { await loadPage() }
         .sheet(item: $editor) { selection in
             NavigationStack {
                 switch selection {
@@ -154,6 +156,12 @@ struct AurralFlowsView: View {
             Button("Retry") { Task { await reload() } }
         }
         .padding(.horizontal, MinidiscSpacing.l)
+    }
+
+    private func loadPage() async {
+        async let flowData: Void = reload()
+        async let playlists: Void = discovery.load(using: client)
+        _ = await (flowData, playlists)
     }
 
     private func reload() async {

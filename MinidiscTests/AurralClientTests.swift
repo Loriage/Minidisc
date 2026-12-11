@@ -34,6 +34,22 @@ struct AurralClientTests {
         try await client.resolve(album.jobs[1], action: .deny)
     }
 
+    @Test func discoverShelvesUseProviderIdentityAndWebOrdering() async throws {
+        let api = client()
+        let personal = try await api.madeForYouPlaylists()
+        #expect(personal.map(\.playlistID) == ["new-to-you", "blend-weekly", "new-releases", "daily"])
+        let editorial = try await api.playlistShelf()
+        #expect(editorial.forYou.map(\.name) == ["Rock"])
+        #expect(editorial.browse.map(\.name) == ["Workout", "Nineties"])
+        let community = try #require(try await api.communityPlaylists().first)
+        #expect(community.id != editorial.forYou.first?.id)
+        #expect(community.curator == "@ember" && community.trackCount == 35)
+        let detail = try await api.browsePlaylist(community)
+        #expect(detail.tracks.first?.trackName == "Sunlight")
+        #expect(detail.libraryPlaylistId == nil)
+        try await api.saveBrowsePlaylist(community)
+    }
+
     @Test func flowLifecyclePreservesUneditedRules() async throws {
         let client = client()
         let user = try await client.user()
@@ -454,6 +470,17 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
         case ("POST", "/aurral/api/playlists/jobs/review-1/approve"),
              ("POST", "/aurral/api/playlists/jobs/review-2/deny"):
             return (200, "{}")
+        case ("GET", "/aurral/api/discover/playlists/made-for-you"):
+            return (200, #"{"discovery":[{"provider":"discovery","id":"new-to-you","name":"New to You"},{"provider":"discovery","id":"new-releases","name":"New Releases"}],"mixes":[{"provider":"mix","id":"daily","name":"Daily"},{"provider":"mix","id":"blend-weekly","name":"Blend"}]}"#)
+        case ("GET", "/aurral/api/discover/playlists"):
+            let playlist = #"{"provider":"deezer","id":"1","name":"Rock"}"#
+            return (200, #"{"forYou":[\#(playlist)],"categories":[{"group":"decade","id":"90","name":"Nineties","playlists":[\#(playlist)]},{"group":"genre","id":"empty","name":"Empty","playlists":[]},{"group":"mood","id":"workout","name":"Workout","playlists":[\#(playlist)]}]}"#)
+        case ("GET", "/aurral/api/discover/playlists/community"):
+            return (200, #"{"playlists":[{"provider":"community","id":"1","name":"Ember Radio","curator":"@ember","trackCount":35}]}"#)
+        case ("GET", "/aurral/api/discover/playlists/community/1"):
+            return (200, #"{"tracks":[{"trackName":"Sunlight","artistName":"Artist","durationMs":213000}],"libraryPlaylistId":null}"#)
+        case ("POST", "/aurral/api/discover/playlists/community/1/library"):
+            return (200, #"{"playlistId":"saved","alreadyAdded":false}"#)
         case ("GET", "/aurral/api/playlists/flow-templates"):
             return (200, #"{"templates":[{"id":"weekly","name":"Weekly","artworkUrl":"/api/playlists/flow-templates/weekly/cover","available":true},{"id":"hidden","name":"Hidden","available":false}]}"#)
         case ("POST", "/aurral/api/playlists/flows") where body == ["name":"Morning","templateId":"weekly"]:

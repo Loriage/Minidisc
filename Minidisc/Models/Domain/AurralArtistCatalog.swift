@@ -98,11 +98,3 @@ nonisolated struct AurralArtistCatalog: Decodable, Sendable {
         return (studio.isEmpty ? all : studio).sorted { ($0.date ?? "") > ($1.date ?? "") }
     }
 }
-
-nonisolated struct AurralArtistPlaylist: Decodable, Identifiable, Sendable {
-    let id: String
-    let name: String
-    let curator: String?
-    let artworkUrl: String?
-    let provider: String
-}

@@ -20,9 +20,11 @@ struct AurralActivityView: View {
             } else if let jobs {
                 if jobs.isEmpty {
                     state {
-                        ContentUnavailableView {
-                            Label { Text("Nothing needs your attention", tableName: "Aurral") } icon: { Image(systemName: "checkmark.circle") }
-                        }
+                        EmptyStateView(
+                            systemImage: "checkmark.circle",
+                            title: "Queue Empty",
+                            subtitle: "No downloads need review."
+                        )
                     }
                 } else {
                     List(AurralActivityItem.group(jobs)) { item in

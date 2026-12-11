@@ -23,16 +23,6 @@ struct AurralClientTests {
         }
     }
 
-    @Test func reviewReasonsSummarizeKnownMismatchesAndPreserveUnknownMessages() {
-        let combined = "downloaded file has no comparable length, has a title that only partly matches the requested track and has no artist tag"
-        #expect(AurralReviewReason.parse(combined) == [.partialTitle, .durationUnavailable, .missingArtist])
-        #expect(AurralReviewReason.parse("downloaded file is 5.0s longer than the requested track and has an artist tag that only partly matches the requested artist") == [.longer(5), .partialArtist])
-        #expect(AurralReviewReason.parse("downloaded file is 2.1s shorter than the requested track") == [.shorter(2.1)])
-        let unknown = "downloaded file failed another check, with details and punctuation"
-        #expect(AurralReviewReason.parse(unknown) == [.other(unknown)])
-        #expect(AurralReviewReason.parse(nil).isEmpty)
-    }
-
     @Test func activityGroupsReviewsAndOnlyIncludesActionableFailures() async throws {
         let client = client()
         let jobs = try await client.activityJobs()

@@ -25,10 +25,8 @@ struct AurralActivityView: View {
                         }
                     }
                 } else {
-                    let items = AurralActivityItem.group(jobs)
-                    List {
-                        section(.init("Needs review", table: "Aurral"), items: items.filter { $0.first.issue == .review })
-                        section(.init("Missing", table: "Aurral"), items: items.filter { $0.first.issue == .missing })
+                    List(AurralActivityItem.group(jobs)) { item in
+                        reviewRow(item)
                     }
                     .listStyle(.plain)
                 }
@@ -61,39 +59,37 @@ struct AurralActivityView: View {
             .scrollBounceBehavior(.always)
     }
 
-    @ViewBuilder
-    private func section(_ title: LocalizedStringResource, items: [AurralActivityItem]) -> some View {
-        if !items.isEmpty {
-            Section {
-                ForEach(items) { item in
-                    Button {
-                        actionError = nil
-                        selected = item
-                    } label: {
-                        HStack(spacing: MinidiscSpacing.m) {
-                            VStack(alignment: .leading, spacing: MinidiscSpacing.xs) {
-                                Text(verbatim: item.title).font(.minidiscCellTitle).lineLimit(2)
-                                if !item.subtitle.isEmpty { Text(verbatim: item.subtitle).font(.minidiscCaption) }
-                                if item.jobs.count > 1 {
-                                    Text("\(item.jobs.count) tracks")
-                                        .font(.minidiscCaption).foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+    private func reviewRow(_ item: AurralActivityItem) -> some View {
+        Button {
+            actionError = nil
+            selected = item
+        } label: {
+            HStack(spacing: MinidiscSpacing.m) {
+                VStack(alignment: .leading, spacing: MinidiscSpacing.xs) {
+                    Text(verbatim: item.title).font(.minidiscCellTitle).lineLimit(2)
+                    if !item.subtitle.isEmpty { Text(verbatim: item.subtitle).font(.minidiscCaption) }
+                    Label {
+                        if item.jobs.count > 1 {
+                            Text("\(item.jobs.count) tracks")
+                        } else if let reason = item.first.error, !reason.isEmpty {
+                            Text(verbatim: reason)
+                        } else {
+                            Text("Needs review", tableName: "Aurral")
                         }
-                        .padding(.vertical, MinidiscSpacing.xs)
-                        .contentShape(Rectangle())
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
                     }
-                    .buttonStyle(.plain)
+                    .font(.minidiscCaption)
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
                 }
-            } header: {
-                Text(title)
-                    .font(.minidiscShelfTitle)
-                    .foregroundStyle(MinidiscColors.textPrimary)
-                    .textCase(nil)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }
+            .padding(.vertical, MinidiscSpacing.xs)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     private func updateJobs(_ updated: [AurralActivityJob]) {
@@ -107,7 +103,7 @@ struct AurralActivityView: View {
         revision += 1
         let current = revision
         do {
-            let result = try await client.activityJobs()
+            let result = try await client.reviewJobs()
             guard current == revision, !Task.isCancelled else { return }
             updateJobs(result)
             loadError = nil
@@ -123,7 +119,7 @@ struct AurralActivityView: View {
             try await client.resolve(job, action: action)
             revision += 1
             updateJobs((jobs ?? []).filter { $0.id != job.id })
-            if action != .search { await load() }
+            await load()
         } catch { actionError = error.localizedDescription }
     }
 }

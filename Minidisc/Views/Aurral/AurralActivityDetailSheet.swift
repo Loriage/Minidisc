@@ -19,7 +19,7 @@ struct AurralActivityDetailSheet: View {
                         Text(verbatim: job.trackName).font(.minidiscCellTitle)
                     }
                     ActivityStatusBanner(
-                        title: job.issue == .review ? Text("Needs review", tableName: "Aurral") : Text("Missing", tableName: "Aurral"),
+                        title: Text("Needs review", tableName: "Aurral"),
                         messages: [job.error].compactMap { $0 }.filter { !$0.isEmpty }
                     )
                     if pendingID == job.id {
@@ -36,21 +36,14 @@ struct AurralActivityDetailSheet: View {
 
     private func actions(for job: AurralActivityJob) -> some View {
         HStack(spacing: MinidiscSpacing.m) {
-            if job.issue == .review {
-                Button(role: .destructive) { resolve(job, .deny) } label: {
-                    actionLabel("Reject", icon: "xmark")
-                }
-                .tint(.red)
-                Button { resolve(job, .approve) } label: {
-                    actionLabel("Approve", icon: "checkmark")
-                }
-                .tint(.minidiscAccent)
-            } else {
-                Button { resolve(job, .search) } label: {
-                    actionLabel("Search again", icon: "arrow.clockwise")
-                }
-                .tint(.minidiscAccent)
+            Button(role: .destructive) { resolve(job, .deny) } label: {
+                actionLabel("Reject", icon: "xmark")
             }
+            .tint(.red)
+            Button { resolve(job, .approve) } label: {
+                actionLabel("Approve", icon: "checkmark")
+            }
+            .tint(.minidiscAccent)
         }
         .buttonStyle(.bordered)
         .disabled(pendingID != nil)

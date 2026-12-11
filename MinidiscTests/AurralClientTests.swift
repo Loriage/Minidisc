@@ -23,19 +23,15 @@ struct AurralClientTests {
         }
     }
 
-    @Test func activityGroupsReviewsAndOnlyIncludesActionableFailures() async throws {
+    @Test func activityOnlyIncludesJobsAwaitingReview() async throws {
         let client = client()
-        let jobs = try await client.activityJobs()
+        let jobs = try await client.reviewJobs()
         let items = AurralActivityItem.group(jobs)
-        #expect(items.count == 4)
+        #expect(items.count == 1)
         let album = try #require(items.first { $0.title == "Woman From Tokyo" })
         #expect(album.jobs.map(\.id) == ["review-1", "review-2"])
-        #expect(Set(jobs.map(\.id)) == ["review-1", "review-2", "missing", "static", "flow"])
         try await client.resolve(album.jobs[0], action: .approve)
         try await client.resolve(album.jobs[1], action: .deny)
-        for job in jobs where job.issue == .missing {
-            try await client.resolve(job, action: .search)
-        }
     }
 
     @Test func flowLifecyclePreservesUneditedRules() async throws {
@@ -446,26 +442,14 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
             return (200, #"""
             [
               {"id":"review-1","status":"blocked","playlistType":"library","trackName":"Woman From Tokyo","albumName":"Woman From Tokyo","albumMbid":"album"},
-              {"id":"review-2","status":"blocked","playlistType":"library","trackName":"Poison Ivy","albumName":"Woman From Tokyo","albumMbid":"album"}
-            ]
-            """#)
-        case ("GET", "/aurral/api/playlists/jobs") where url.query == "status=failed":
-            return (200, #"""
-            [
-              {"id":"missing","status":"failed","trackName":"Missing","playlistType":"library","monitored":true},
-              {"id":"static","status":"failed","trackName":"Static","playlistType":"mix"},
-              {"id":"flow","status":"failed","trackName":"Flow","playlistType":"f"},
-              {"id":"unmonitored","status":"failed","trackName":"No longer wanted","monitored":false},
-              {"id":"upgrade","status":"failed","trackName":"Upgrade","upgradeForJobId":"original"},
+              {"id":"review-2","status":"blocked","playlistType":"library","trackName":"Poison Ivy","albumName":"Woman From Tokyo","albumMbid":"album"},
+              {"id":"missing","status":"failed","trackName":"Missing"},
               {"id":"done","status":"done","trackName":"Completed"},
               {"id":"running","status":"downloading","trackName":"Downloading"}
             ]
             """#)
         case ("POST", "/aurral/api/playlists/jobs/review-1/approve"),
-             ("POST", "/aurral/api/playlists/jobs/review-2/deny"),
-             ("POST", "/aurral/api/playlists/flows/library/tracks/missing/research"),
-             ("POST", "/aurral/api/playlists/static-playlists/mix/tracks/static/research"),
-             ("POST", "/aurral/api/playlists/flows/f/tracks/flow/research"):
+             ("POST", "/aurral/api/playlists/jobs/review-2/deny"):
             return (200, "{}")
         case ("GET", "/aurral/api/playlists/flow-templates"):
             return (200, #"{"templates":[{"id":"weekly","name":"Weekly","available":true},{"id":"hidden","name":"Hidden","available":false}]}"#)

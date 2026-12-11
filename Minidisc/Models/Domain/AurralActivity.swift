@@ -1,8 +1,7 @@
 import Foundation
 
 nonisolated struct AurralActivityJob: Decodable, Identifiable, Sendable {
-    enum Issue { case review, missing }
-    enum Action: String { case approve, deny, search }
+    enum Action: String { case approve, deny }
 
     let id: String
     let status: String
@@ -13,17 +12,7 @@ nonisolated struct AurralActivityJob: Decodable, Identifiable, Sendable {
     let playlistType: String?
     let playlistId: String?
     let error: String?
-    let monitored: Bool?
-    let upgradeForJobId: String?
     let createdAt: Int64?
-
-    var issue: Issue? {
-        switch status {
-        case "blocked": .review
-        case "failed" where monitored != false && upgradeForJobId == nil: .missing
-        default: nil
-        }
-    }
 }
 
 nonisolated struct AurralActivityItem: Identifiable {
@@ -47,12 +36,12 @@ nonisolated struct AurralActivityItem: Identifiable {
     }
 
     static func group(_ jobs: [AurralActivityJob]) -> [Self] {
-        let sorted = jobs.filter { $0.issue != nil }.sorted {
+        let sorted = jobs.sorted {
             if $0.createdAt != $1.createdAt { return ($0.createdAt ?? 0) > ($1.createdAt ?? 0) }
             return $0.id < $1.id
         }
         func key(_ job: AurralActivityJob) -> ID {
-            if job.issue == .review, let id = job.albumMbid, !id.isEmpty {
+            if let id = job.albumMbid, !id.isEmpty {
                 return .album(playlist: job.playlistType ?? job.playlistId, release: id)
             }
             return .track(job.id)

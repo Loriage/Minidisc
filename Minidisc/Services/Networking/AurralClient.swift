@@ -204,37 +204,16 @@ actor AurralClient {
         return try await JSONDecoder().decode(Response.self, from: data(["auth", "me"])).user
     }
 
-    func activityJobs() async throws -> [AurralActivityJob] {
-        func jobs(status: String) async throws -> [AurralActivityJob] {
-            try await JSONDecoder().decode([AurralActivityJob].self, from: data(["playlists", "jobs"],
-                query: [.init(name: "status", value: status)]))
-        }
-        async let blocked = jobs(status: "blocked")
-        async let failed = jobs(status: "failed")
+    func reviewJobs() async throws -> [AurralActivityJob] {
+        let response = try await data(["playlists", "jobs"], query: [.init(name: "status", value: "blocked")])
+        let jobs = try JSONDecoder().decode([AurralActivityJob].self, from: response)
         var seen = Set<String>()
-        return try await (blocked + failed).filter { $0.issue != nil && seen.insert($0.id).inserted }
+        return jobs.filter { $0.status == "blocked" && seen.insert($0.id).inserted }
     }
 
     func resolve(_ job: AurralActivityJob, action: AurralActivityJob.Action) async throws {
-        switch (job.issue, action) {
-        case (.review, .approve), (.review, .deny):
-            // Aurral can spend up to 16 minutes importing a reviewed download.
-            _ = try await data(["playlists", "jobs", job.id, action.rawValue], method: "POST", timeout: 16 * 60 + 30)
-        case (.missing, .search):
-            guard let playlist = job.playlistType ?? job.playlistId else { throw URLError(.cannotParseResponse) }
-            var collection = "flows"
-            if playlist != "library" {
-                struct Status: Decodable {
-                    struct Playlist: Decodable { let id: String }
-                    let staticPlaylists: [Playlist]
-                }
-                let status = try await JSONDecoder().decode(Status.self, from: data(["playlists", "status"]))
-                if status.staticPlaylists.contains(where: { $0.id == playlist }) { collection = "static-playlists" }
-            }
-            _ = try await data(["playlists", collection, playlist, "tracks", job.id, "research"], method: "POST")
-        default:
-            throw URLError(.badURL)
-        }
+        // Aurral can spend up to 16 minutes importing a reviewed download.
+        _ = try await data(["playlists", "jobs", job.id, action.rawValue], method: "POST", timeout: 16 * 60 + 30)
     }
 
     func serverVersion() async throws -> String {

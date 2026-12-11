@@ -51,6 +51,8 @@ nonisolated struct AurralFlow: Decodable, Identifiable, Sendable {
     let enabled: Bool
     let scheduleDays: [Int]
     let scheduleTime: String
+    let discoverPresetId: String?
+    let artworkRevision: Int?
 }
 
 nonisolated struct AurralFlowTemplate: Decodable, Identifiable, Sendable {
@@ -58,6 +60,7 @@ nonisolated struct AurralFlowTemplate: Decodable, Identifiable, Sendable {
     let name: String
     let description: String?
     let available: Bool
+    let artworkUrl: String?
 }
 
 nonisolated struct AurralFlowEdit: Encodable, Sendable {

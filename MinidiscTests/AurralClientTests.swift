@@ -40,10 +40,13 @@ struct AurralClientTests {
         #expect(user.canAccessPlaylists && !user.canRequestArtists)
         let templates = try await client.templates()
         #expect(templates.map(\.id) == ["weekly"])
+        #expect(templates.first?.artworkUrl == "/api/playlists/flow-templates/weekly/cover")
         try await client.createFlow(name: "Morning", templateID: "weekly")
         let flows = try await client.flows()
         let flow = try #require(flows.first)
         #expect(flow.scheduleTime == "06:30")
+        #expect(flow.discoverPresetId == "weekly")
+        #expect(flow.artworkRevision == 3)
         try await client.editFlow(id: flow.id, changes: .init(name: "Evening", size: 15, scheduleDays: [0, 4], scheduleTime: "18:30"))
         try await client.setEnabled(true, id: flow.id)
         try await client.generateFlow(id: flow.id)
@@ -452,11 +455,11 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
              ("POST", "/aurral/api/playlists/jobs/review-2/deny"):
             return (200, "{}")
         case ("GET", "/aurral/api/playlists/flow-templates"):
-            return (200, #"{"templates":[{"id":"weekly","name":"Weekly","available":true},{"id":"hidden","name":"Hidden","available":false}]}"#)
+            return (200, #"{"templates":[{"id":"weekly","name":"Weekly","artworkUrl":"/api/playlists/flow-templates/weekly/cover","available":true},{"id":"hidden","name":"Hidden","available":false}]}"#)
         case ("POST", "/aurral/api/playlists/flows") where body == ["name":"Morning","templateId":"weekly"]:
             return (200, "{}")
         case ("GET", "/aurral/api/playlists/status"):
-            return (200, #"{"flows":[{"id":"f","name":"Morning","size":20,"enabled":false,"scheduleTime":"06:30","scheduleDays":[1],"tags":["pop"]}],"staticPlaylists":[{"id":"mix"}]}"#)
+            return (200, #"{"flows":[{"id":"f","name":"Morning","discoverPresetId":"weekly","artworkRevision":3,"size":20,"enabled":false,"scheduleTime":"06:30","scheduleDays":[1],"tags":["pop"]}],"staticPlaylists":[{"id":"mix"}]}"#)
         case ("PUT", "/aurral/api/playlists/flows/f") where body == ["name":"Evening","size":15,"scheduleDays":[0,4],"scheduleTime":"18:30"]:
             return (200, "{}")
         case ("PUT", "/aurral/api/playlists/flows/f/enabled") where body == ["enabled":true]:

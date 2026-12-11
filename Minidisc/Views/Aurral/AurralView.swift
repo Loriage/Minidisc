@@ -78,7 +78,7 @@ struct AurralView: View {
             if online {
                 ToolbarItemGroup(placement: .primaryAction) {
                     if user?.canAccessPlaylists == true {
-                        NavigationLink { AurralFlowsView(client: client) } label: { Label("Flows", systemImage: "waveform.path") }
+                        NavigationLink { AurralFlowsView(client: client) } label: { Label("Flows", systemImage: "music.note.list") }
                         NavigationLink { AurralActivityView(client: client) } label: { Label("Activity", systemImage: "waveform.path.ecg") }
                     }
                     if let user, user.canRequestAlbums || user.canRequestArtists {

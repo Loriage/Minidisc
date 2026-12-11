@@ -2,14 +2,21 @@ import SwiftUI
 
 struct AurralFlowsView: View {
     private enum Editor: Identifiable {
-        case create, edit(AurralFlow)
+        case create(templateID: String?), edit(AurralFlow)
         var id: String {
-            switch self { case .create: "create"; case .edit(let flow): "edit/" + flow.id }
+            switch self {
+            case .create(let templateID): "create/" + (templateID ?? "")
+            case .edit(let flow): "edit/" + flow.id
+            }
         }
     }
 
     let client: AurralClient
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var flows: [AurralFlow]?
+    @State private var templates: [AurralFlowTemplate]?
+    @State private var templateError: String?
+    @State private var revision = 0
     @State private var editor: Editor?
     @State private var deleting: AurralFlow?
     @State private var error: String?
@@ -17,55 +24,51 @@ struct AurralFlowsView: View {
     @State private var queued: String?
 
     var body: some View {
-        List {
-            if let error {
-                Text(verbatim: error)
-                Button("Retry") { Task { await reload() } }
-            }
-            if let flows {
-                if flows.isEmpty {
-                    ContentUnavailableView {
-                        Label { Text("No Flows yet", tableName: "Aurral") } icon: { Image(systemName: "waveform.path") }
-                    } actions: {
-                        Button { editor = .create } label: { Text("Create Flow", tableName: "Aurral") }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: MinidiscSpacing.xl) {
+                if let error { retryMessage(error) }
+                if let flows {
+                    if flows.isEmpty {
+                        ContentUnavailableView {
+                            Label { Text("No Flows yet", tableName: "Aurral") } icon: { Image(systemName: "music.note.list") }
+                        } actions: {
+                            Button { editor = .create(templateID: nil) } label: { Text("Create Flow", tableName: "Aurral") }
+                        }
+                    } else {
+                        shelf(.init("Your Flows", table: "Aurral"), items: flows) { flow in
+                            flowCard(flow)
+                        }
                     }
-                }
-                ForEach(flows) { flow in
-                    HStack {
-                        Button { editor = .edit(flow) } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: flow.name).foregroundStyle(.primary)
-                                Text(flow.enabled ? "Scheduled" : "Schedule paused", tableName: "Aurral")
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                                if queued == flow.id { Text("Generation queued", tableName: "Aurral").font(.caption) }
+                    if let templates {
+                        let suggestions = templates.filter { template in
+                            !flows.contains { flow in
+                                if let preset = flow.discoverPresetId { return preset == template.id }
+                                return flow.name.caseInsensitiveCompare(template.name) == .orderedSame
                             }
                         }
-                        Spacer()
-                        Menu {
-                            Button { editor = .edit(flow) } label: { Label("Edit", systemImage: "pencil") }
-                            Button { mutate { try await client.setEnabled(!flow.enabled, id: flow.id) } } label: {
-                                Text(flow.enabled ? "Pause schedule" : "Enable schedule", tableName: "Aurral")
-                            }
-                            Button {
-                                mutate {
-                                    try await client.generateFlow(id: flow.id)
-                                    queued = flow.id
+                        if !suggestions.isEmpty {
+                            shelf(.init("Suggested Flows", table: "Aurral"), items: suggestions) { template in
+                                Button { editor = .create(templateID: template.id) } label: {
+                                    AurralCatalogCell(grid: true, name: template.name, detail: template.description) {
+                                        AurralCatalogArtwork(source: template.artworkUrl, symbol: "music.note.list", client: client)
+                                    }
                                 }
-                            } label: { Text("Generate now", tableName: "Aurral") }
-                            Button("Delete", role: .destructive) { deleting = flow }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
+                            }
                         }
-                        .accessibilityLabel(Text("Flow actions", tableName: "Aurral"))
                     }
+                    if let templateError { retryMessage(templateError) }
+                } else if error == nil {
+                    ProgressView().frame(maxWidth: .infinity)
                 }
-            } else if error == nil { ProgressView() }
+            }
+            .padding(.vertical, MinidiscSpacing.l)
         }
+        .scrollBounceBehavior(.always, axes: .vertical)
         .disabled(pending)
         .navigationTitle("Flows")
         .navigationBarTitleDisplayModeInline()
         .toolbar {
-            Button { editor = .create } label: {
+            Button { editor = .create(templateID: nil) } label: {
                 Label { Text("Create Flow", tableName: "Aurral") } icon: { Image(systemName: "plus") }
             }
         }
@@ -74,7 +77,8 @@ struct AurralFlowsView: View {
         .sheet(item: $editor) { selection in
             NavigationStack {
                 switch selection {
-                case .create: AurralCreateFlow(client: client) { await reload() }
+                case .create(let id):
+                    AurralCreateFlow(client: client, templates: templates, templateID: id) { await reload() }
                 case .edit(let flow): AurralEditFlow(client: client, flow: flow) { await reload() }
                 }
             }
@@ -87,13 +91,93 @@ struct AurralFlowsView: View {
         } message: { flow in Text(verbatim: flow.name) }
     }
 
+    private func shelf<Item: Identifiable, Card: View>(_ title: LocalizedStringResource, items: [Item],
+                                                        @ViewBuilder card: @escaping (Item) -> Card) -> some View {
+        MinidiscShelf {
+            MinidiscCarouselHeader(title, showsChevron: false)
+                .accessibilityAddTraits(.isHeader)
+        } content: {
+            ForEach(items) { item in
+                card(item).frame(width: dynamicTypeSize.isAccessibilitySize ? 260 : 160, alignment: .leading)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func flowCard(_ flow: AurralFlow) -> some View {
+        var artwork = client.baseURL.appending(components: "api", "playlists", "artwork", flow.id)
+            .appending(queryItems: [URLQueryItem(name: "w", value: "512")])
+        if let revision = flow.artworkRevision {
+            artwork.append(queryItems: [URLQueryItem(name: "v", value: String(revision))])
+        }
+        let schedule = flow.enabled ? String(localized: "Scheduled", table: "Aurral")
+                                    : String(localized: "Schedule paused", table: "Aurral")
+        return ZStack(alignment: .topTrailing) {
+            Button { editor = .edit(flow) } label: {
+                VStack(alignment: .leading, spacing: MinidiscSpacing.xs) {
+                    AurralCatalogCell(grid: true, name: flow.name, detail: schedule) {
+                        AurralCatalogArtwork(source: artwork.absoluteString, symbol: "music.note.list", client: client)
+                    }
+                    if queued == flow.id {
+                        Text("Generation queued", tableName: "Aurral").font(.minidiscCaption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Menu {
+                Button { editor = .edit(flow) } label: { Label("Edit", systemImage: "pencil") }
+                Button { mutate { try await client.setEnabled(!flow.enabled, id: flow.id) } } label: {
+                    Text(flow.enabled ? "Pause schedule" : "Enable schedule", tableName: "Aurral")
+                }
+                Button {
+                    mutate {
+                        try await client.generateFlow(id: flow.id)
+                        queued = flow.id
+                    }
+                } label: { Text("Generate now", tableName: "Aurral") }
+                Button("Delete", role: .destructive) { deleting = flow }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 30, height: 30)
+                    .background(.regularMaterial, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(Text("Flow actions", tableName: "Aurral"))
+            .accessibilityHint(Text(verbatim: flow.name))
+        }
+    }
+
+    private func retryMessage(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: MinidiscSpacing.s) {
+            Text(verbatim: message)
+            Button("Retry") { Task { await reload() } }
+        }
+        .padding(.horizontal, MinidiscSpacing.l)
+    }
+
     private func reload() async {
+        revision += 1
+        let current = revision
+        async let availableTemplates = client.templates()
         do {
             let updated = try await client.flows()
-            try Task.checkCancellation()
+            guard current == revision, !Task.isCancelled else { return }
             flows = updated
             error = nil
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        } catch {
+            guard current == revision, !Task.isCancelled else { return }
+            self.error = error.localizedDescription
+        }
+        do {
+            let updated = try await availableTemplates
+            guard current == revision, !Task.isCancelled else { return }
+            templates = updated
+            templateError = nil
+        } catch {
+            guard current == revision, !Task.isCancelled else { return }
+            templateError = error.localizedDescription
+        }
     }
 
     private func mutate(_ action: @escaping @MainActor () async throws -> Void) {
@@ -118,6 +202,13 @@ private struct AurralCreateFlow: View {
     @State private var name = ""
     @State private var error: String?
     @State private var saving = false
+
+    init(client: AurralClient, templates: [AurralFlowTemplate]?, templateID: String?, onSave: @escaping () async -> Void) {
+        self.client = client
+        self.onSave = onSave
+        _templates = State(initialValue: templates)
+        _selection = State(initialValue: templateID ?? templates?.first?.id)
+    }
 
     var body: some View {
         Form {
@@ -170,7 +261,7 @@ private struct AurralCreateFlow: View {
                 .disabled(selection == nil || saving)
             }
         }
-        .task { await loadTemplates() }
+        .task { if templates == nil { await loadTemplates() } }
     }
 
     private func loadTemplates() async {

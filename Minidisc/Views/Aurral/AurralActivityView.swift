@@ -75,11 +75,8 @@ struct AurralActivityView: View {
                                 Text(verbatim: item.title).font(.minidiscCellTitle).lineLimit(2)
                                 if !item.subtitle.isEmpty { Text(verbatim: item.subtitle).font(.minidiscCaption) }
                                 if item.jobs.count > 1 {
-                                    Label { Text("\(item.jobs.count) tracks") } icon: { Image(systemName: "exclamationmark.triangle.fill") }
-                                        .font(.minidiscCaption).foregroundStyle(.orange)
-                                } else if let reason = item.first.error, !reason.isEmpty {
-                                    Label(reason, systemImage: "exclamationmark.triangle.fill")
-                                        .font(.minidiscCaption).foregroundStyle(.orange).lineLimit(2)
+                                    Text("\(item.jobs.count) tracks")
+                                        .font(.minidiscCaption).foregroundStyle(.secondary)
                                 }
                             }
                             Spacer(minLength: 0)

@@ -49,7 +49,7 @@ actor MusicBrainzRateLimiter {
         }
 
         let waiterID = UUID()
-        let granted = await withTaskCancellationHandler {
+        let granted = await withTaskCancellationHandler(operation: {
             await withCheckedContinuation { continuation in
                 if Task.isCancelled {
                     continuation.resume(returning: false)
@@ -57,9 +57,9 @@ actor MusicBrainzRateLimiter {
                     waiters.append(Waiter(id: waiterID, continuation: continuation))
                 }
             }
-        } onCancel: {
+        }, onCancel: {
             Task { await self.cancelWaiter(id: waiterID) }
-        }
+        }, isolation: self)
         guard granted else { throw CancellationError() }
         guard !Task.isCancelled else {
             recoverGrantedPermit()

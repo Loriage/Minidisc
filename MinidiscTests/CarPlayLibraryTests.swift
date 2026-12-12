@@ -6,6 +6,16 @@ import Testing
 @Suite("CarPlay library")
 @MainActor
 struct CarPlayLibraryTests {
+    @Test("CarPlay reports a rejected transition to the caller even when it supplies no error")
+    func templateTransitionResults() {
+        var results = [Bool]()
+        for (success, error) in [(false, NSError(domain: "CarPlayTest", code: 1)), (false, nil), (true, nil)] {
+            let completion = CarPlayController.templateCompletion("test transition") { results.append($0) }
+            completion(success, error)
+        }
+        #expect(results == [false, false, true])
+    }
+
     @Test func builtAppRegistersTheCarPlayScene() throws {
         // Xcode's automatic scene-manifest generation can overwrite the source plist.
         let manifest = try #require(Bundle.main.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any])

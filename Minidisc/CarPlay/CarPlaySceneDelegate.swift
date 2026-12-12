@@ -15,7 +15,16 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         loading.isEnabled = false
         interfaceController.setRootTemplate(
             CPListTemplate(title: "Minidisc", sections: [CPListSection(items: [loading])]),
-            animated: false, completion: nil)
+            animated: false,
+            completion: CarPlayController.templateCompletion("show loading screen") { [weak self, weak templateApplicationScene] _ in
+                // Finish the connection even if the temporary screen was refused.
+                guard let self, self.connection == connection, let templateApplicationScene else { return }
+                self.start(templateApplicationScene, interfaceController: interfaceController, connection: connection)
+            })
+    }
+
+    private func start(_ templateApplicationScene: CPTemplateApplicationScene,
+                       interfaceController: CPInterfaceController, connection: UUID) {
         startup = Task { [weak self, weak templateApplicationScene] in
             do {
                 let container = try await MinidiscRuntime.shared.container()
@@ -29,11 +38,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                                       detailText: String(localized: "Retry"))
                 item.handler = { [weak self, weak templateApplicationScene] _, completion in
                     completion()
-                    guard let self, let templateApplicationScene else { return }
+                    guard let self, self.connection == connection, let templateApplicationScene else { return }
                     self.templateApplicationScene(templateApplicationScene, didConnect: interfaceController)
                 }
-                interfaceController.setRootTemplate(CPListTemplate(title: "Minidisc", sections: [CPListSection(items: [item])]),
-                                                    animated: false, completion: nil)
+                interfaceController.setRootTemplate(
+                    CPListTemplate(title: "Minidisc", sections: [CPListSection(items: [item])]),
+                    animated: false, completion: CarPlayController.templateCompletion("show retry screen"))
             }
         }
     }

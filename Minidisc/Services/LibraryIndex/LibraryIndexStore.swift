@@ -601,8 +601,13 @@ actor LibraryIndexStore {
 
     /// Removes the complete discardable library index while preserving the app's main SwiftData store.
     func eraseAll() throws {
+        // ModelContainer.erase() detaches the SQLite store. The next sync reuses this container.
+        let context = ModelContext(modelContainer)
+        for model in LibraryIndexSchemaV4.models {
+            try context.delete(model: model)
+        }
+        try context.save()
         removedServerIDs.removeAll()
-        try modelContainer.erase()
     }
 
     func resetServer(_ serverID: UUID) throws {

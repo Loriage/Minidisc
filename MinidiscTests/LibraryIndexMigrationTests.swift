@@ -77,6 +77,37 @@ struct LibraryIndexMigrationTests {
         }
     }
 
+    @Test("An erased SQLite index accepts a new sync without relaunching the app")
+    func erasedIndexCanBeRebuilt() async throws {
+        let fixture = try #require(Bundle(for: LibraryIndexFixtureBundle.self)
+            .url(forResource: "index-v4", withExtension: "sqlite"))
+        let directory = URL.temporaryDirectory.appendingPathComponent("index-rebuild-\(UUID())")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("library.sqlite")
+        try FileManager.default.copyItem(at: fixture, to: url)
+
+        let container = try ModelContainer.libraryIndex(storeURL: url)
+        let store = LibraryIndexStore(modelContainer: container)
+        #expect(try await store.storageUsage().tracks == 1)
+        try await store.eraseAll()
+
+        let usage = try await store.storageUsage()
+        #expect(usage.artists == 0 && usage.albums == 0 && usage.tracks == 0)
+        #expect(usage.playlists == 0 && usage.recommendationAlbums == 0)
+        let context = ModelContext(container)
+        #expect(try context.fetchCount(FetchDescriptor<LibraryIndexState>()) == 0)
+        #expect(try context.fetchCount(FetchDescriptor<PlaylistIndexState>()) == 0)
+        #expect(try context.fetchCount(FetchDescriptor<LibraryIndexSchemaV4.TrackSearchIndexState>()) == 0)
+
+        let artist = ArtistID3(id: "rebuilt", name: "Rebuilt Artist", albumCount: 1)
+        try await store.upsertArtists([("R", artist)], serverID: serverID, generation: "next")
+        try await store.complete(.artists, serverID: serverID, generation: "next", syncedAt: syncedAt)
+        let rebuilt = ModelContext(container)
+        #expect(try rebuilt.fetch(FetchDescriptor<IndexedArtist>()).map(\.itemId) == ["rebuilt"])
+        #expect(try rebuilt.fetch(FetchDescriptor<LibraryIndexState>()).first?.artistsSyncedAt == syncedAt)
+    }
+
     @Test func freshStoreRemainsReadableOnTheNextLaunch() throws {
         let directory = URL.temporaryDirectory.appendingPathComponent("index-fresh-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -47,7 +47,8 @@ actor CoverFetchGate {
 
         let waiterID = UUID()
         Logger.artworkCache.debug("[NET-COVER] gate: queued (limit=\(self.limit) busy, waiters=\(self.waiters.count + 1))")
-        let acquired = await withTaskCancellationHandler {
+        // Keep queue mutation and the permit handoff isolated even in optimized builds.
+        let acquired = await withTaskCancellationHandler(operation: {
             await withCheckedContinuation { continuation in
                 if Task.isCancelled {
                     continuation.resume(returning: false)
@@ -55,9 +56,9 @@ actor CoverFetchGate {
                     waiters.append(Waiter(id: waiterID, continuation: continuation))
                 }
             }
-        } onCancel: {
+        }, onCancel: {
             Task { await self.cancelWaiter(id: waiterID) }
-        }
+        }, isolation: self)
 
         guard acquired else { throw CancellationError() }
         if Task.isCancelled {

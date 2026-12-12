@@ -3,6 +3,7 @@ import SwiftUI
 struct AurralBrowsePlaylistView: View {
     let playlist: AurralBrowsePlaylist
     let client: AurralClient
+    let canSave: Bool
 
     @State private var detail: AurralBrowsePlaylistDetail?
     @State private var loadError: String?
@@ -32,7 +33,7 @@ struct AurralBrowsePlaylistView: View {
                     if let description = detail.description, !description.isEmpty {
                         Text(verbatim: description).foregroundStyle(.secondary)
                     }
-                    if detail.libraryPlaylistId == nil && !added {
+                    if canSave, detail.libraryPlaylistId == nil, !added {
                         Button {
                             Task { await save() }
                         } label: {

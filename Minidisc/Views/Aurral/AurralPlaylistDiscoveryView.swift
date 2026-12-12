@@ -102,9 +102,9 @@ struct AurralPlaylistDiscoveryView: View {
 
     private func playlistCard(_ playlist: AurralBrowsePlaylist) -> some View {
         NavigationLink {
-            AurralBrowsePlaylistView(playlist: playlist, client: client, canSave: true)
+            AurralBrowsePlaylistView(playlist: playlist, client: client, canAccessPlaylists: true)
         } label: {
-            AurralCatalogCell(grid: true, name: playlist.name, detail: playlist.subtitle) {
+            AurralCatalogCell(grid: true, name: playlist.name, detail: playlist.subtitle()) {
                 AurralCatalogArtwork(source: playlist.artworkUrl, symbol: "music.note.list", client: client)
             }
         }

@@ -35,26 +35,64 @@ nonisolated struct AurralAlbumTrack: Decodable, Sendable {
 }
 
 nonisolated struct AurralFileReference: Codable, Hashable, Sendable {
-    let scope: String
-    let albumID: Int
-    let trackID: Int
-
-    // Older saved queues contain file-stream references without a route.
     enum Route: String, Codable { case file = "file-stream", recording = "stream" }
-    var route: Route?
-    var streamRoute: Route { route ?? .file }
+    enum Source: Codable, Hashable, Sendable {
+        case library(albumID: Int, trackID: Int, route: Route)
+        case playlist(playlistID: String, jobID: String)
+    }
+
+    let scope: String
+    let source: Source
+
+    init(scope: String, source: Source) {
+        self.scope = scope
+        self.source = source
+    }
+
+    init(scope: String, albumID: Int, trackID: Int, route: Route = .file) {
+        self.init(scope: scope, source: .library(albumID: albumID, trackID: trackID, route: route))
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        scope = try container.decode(String.self, forKey: .scope)
+        if let source = try container.decodeIfPresent(Source.self, forKey: .source) {
+            self.source = source
+        } else {
+            // Restore queues saved before playlists, including the original file-only format.
+            enum LegacyKeys: CodingKey { case albumID, trackID, route }
+            let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+            source = .library(albumID: try legacy.decode(Int.self, forKey: .albumID),
+                              trackID: try legacy.decode(Int.self, forKey: .trackID),
+                              route: try legacy.decodeIfPresent(Route.self, forKey: .route) ?? .file)
+        }
+    }
 
     var id: String {
-        let kind = streamRoute == .file ? "track" : "recording"
-        return "aurral:\(scope):\(kind):\(trackID)"
+        switch source {
+        case let .library(_, trackID, route):
+            let kind = route == .file ? "track" : "recording"
+            return "aurral:\(scope):\(kind):\(trackID)"
+        case let .playlist(_, jobID):
+            return "aurral:\(scope):job:\(jobID)"
+        }
     }
-    var albumKey: String { "aurral:\(scope):album:\(albumID)" }
+
+    var albumKey: String? {
+        guard case let .library(albumID, _, _) = source else { return nil }
+        return "aurral:\(scope):album:\(albumID)"
+    }
+
+    private var artworkKey: String? {
+        if case let .playlist(playlistID, _) = source { return "aurral:\(scope):playlist:\(playlistID)" }
+        return albumKey
+    }
 
     func song(title: String, artist: String?, album: String?, durationMS: Int?, format: String?,
               discNumber: Int? = nil, trackNumber: Int? = nil) -> DisplayableSong {
         DisplayableSong(id: id, title: title, artist: artist, albumId: nil, albumName: album, artistId: nil, genre: nil,
                         duration: Double(durationMS ?? 0) / 1000, discNumber: discNumber, trackNumber: trackNumber,
-                        isDownloaded: false, coverArtId: albumKey, audioFormat: format?.uppercased(),
+                        isDownloaded: false, coverArtId: artworkKey, audioFormat: format?.uppercased(),
                         replayGainTrackGain: nil, replayGainTrackPeak: nil, replayGainAlbumGain: nil, replayGainAlbumPeak: nil,
                         replayGainBaseGain: nil, replayGainFallbackGain: nil, aurralFile: self)
     }

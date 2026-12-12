@@ -15,8 +15,8 @@ nonisolated struct AurralBrowsePlaylist: Decodable, Identifiable, Sendable {
         case provider, name, curator, artworkUrl, trackCount
     }
 
-    var subtitle: String? {
-        let tracks = trackCount.map { String(localized: "\($0) tracks") }
+    func subtitle(loadedCount: Int? = nil) -> String? {
+        let tracks = (loadedCount ?? trackCount).map { String(localized: "\($0) tracks") }
         let parts = [provider == "community" ? curator : nil, tracks].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -48,4 +48,18 @@ nonisolated struct AurralBrowsePlaylistDetail: Decodable, Sendable {
     let description: String?
     let tracks: [Track]
     let libraryPlaylistId: String?
+}
+
+nonisolated struct AurralPlaylistJob: Decodable, Sendable {
+    let id: String
+    let status: String
+    let trackName: String
+    let artistName: String?
+    let albumName: String?
+    let durationMs: Int?
+    let streamFormat: String?
+}
+
+nonisolated struct AurralNoPlayableTracks: LocalizedError {
+    var errorDescription: String? { String(localized: "There are no playable tracks in this selection.") }
 }

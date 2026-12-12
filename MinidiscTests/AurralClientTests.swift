@@ -47,7 +47,43 @@ struct AurralClientTests {
         let detail = try await api.browsePlaylist(community)
         #expect(detail.tracks.first?.trackName == "Sunlight")
         #expect(detail.libraryPlaylistId == nil)
-        try await api.saveBrowsePlaylist(community)
+        #expect(try await api.saveBrowsePlaylist(community) == "saved")
+    }
+
+    @Test func playlistPlaybackUsesSavedIDAndOnlyCompleteTracksInServerOrder() async throws {
+        let api = client()
+        let playlist = try #require(try await api.communityPlaylists().first)
+        let id = try await api.saveBrowsePlaylist(playlist)
+        let queue = try await api.playbackQueue(playlistID: id)
+        #expect(queue.startIndex == 0)
+        #expect(queue.tracks.map(\.title) == ["Sunlight", "Moonlight", "Sunlight"])
+        let first = try #require(queue.tracks.first)
+        #expect(first.artist == "Artist" && first.albumName == "Day" && first.duration == 213)
+        #expect(first.audioFormat == "FLAC")
+        let cover = try #require(first.coverArtId)
+        #expect(await api.artwork(forPlaybackID: cover) == Data("playlist-cover".utf8))
+        let restored = try JSONDecoder().decode(DisplayableSong.self, from: JSONEncoder().encode(first))
+        let file = try #require(restored.aurralFile)
+        #expect(file == first.aurralFile)
+        #expect(file.albumKey == nil)
+        let stream = try await api.stream(for: file)
+        #expect(stream.url.path == "/aurral/api/playlists/stream/lib:42")
+        #expect(stream.url.query == nil)
+        #expect(stream.customHeaders.first { $0.key.lowercased() == "x-api-key" }?.value == "personal")
+        let account = client(account: true)
+        await #expect(throws: URLError.self) { try await account.stream(for: file) }
+        await #expect(throws: AurralNoPlayableTracks.self) { try await api.playbackQueue(playlistID: "downloading") }
+    }
+
+    @Test func playbackRestoresPrePlaylistAlbumAndRecordingReferences() async throws {
+        let api = client()
+        for route in ["file-stream", "stream"] {
+            let field = route == "stream" ? #","route":"stream""# : ""
+            let json = #"{"scope":"\#(api.playbackScope)","albumID":61,"trackID":5\#(field)}"#
+            let file = try JSONDecoder().decode(AurralFileReference.self, from: Data(json.utf8))
+            let stream = try await api.stream(for: file)
+            #expect(stream.url.path == "/aurral/api/library/\(route)/61/5")
+        }
     }
 
     @Test func flowLifecyclePreservesUneditedRules() async throws {
@@ -481,6 +517,21 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
             return (200, #"{"tracks":[{"trackName":"Sunlight","artistName":"Artist","durationMs":213000}],"libraryPlaylistId":null}"#)
         case ("POST", "/aurral/api/discover/playlists/community/1/library"):
             return (200, #"{"playlistId":"saved","alreadyAdded":false}"#)
+        case ("GET", "/aurral/api/playlists/jobs/saved"):
+            return (200, #"""
+            [
+              {"id":"lib:42","status":"done","trackName":"Sunlight","artistName":"Artist","albumName":"Day","durationMs":213000,"streamFormat":"flac"},
+              {"id":"waiting","status":"downloading","trackName":"Pending"},
+              {"id":"review","status":"blocked","trackName":"Review"},
+              {"id":"sample","status":"saved","trackName":"Preview"},
+              {"id":"job-1","status":"done","trackName":"Moonlight"},
+              {"id":"lib:42","status":"done","trackName":"Sunlight"}
+            ]
+            """#)
+        case ("GET", "/aurral/api/playlists/jobs/downloading"):
+            return (200, #"[{"id":"waiting","status":"pending","trackName":"Pending"}]"#)
+        case ("GET", "/aurral/api/playlists/artwork/saved"):
+            return (200, "playlist-cover")
         case ("GET", "/aurral/api/playlists/flow-templates"):
             return (200, #"{"templates":[{"id":"weekly","name":"Weekly","artworkUrl":"/api/playlists/flow-templates/weekly/cover","available":true},{"id":"hidden","name":"Hidden","available":false}]}"#)
         case ("POST", "/aurral/api/playlists/flows") where body == ["name":"Morning","templateId":"weekly"]:

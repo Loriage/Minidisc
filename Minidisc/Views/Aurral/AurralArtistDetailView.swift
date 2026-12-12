@@ -93,7 +93,7 @@ struct AurralArtistDetailView: View {
                                      discography: discography, availability: availability, client: client,
                                      trackAvailabilityLoaded: loadedTrackQueue && loadedAlbumMatches,
                                      canRequestAlbums: user.canRequestAlbums, canMonitor: user.canChangeMonitoring,
-                                     canSavePlaylists: user.canAccessPlaylists, pending: pending) { source, monitoring in
+                                     canAccessPlaylists: user.canAccessPlaylists, pending: pending) { source, monitoring in
                     Task { await toggle(source, monitoring: monitoring) }
                 }
                 if albums?.isEmpty == true && (mbid == nil || catalog?.isEmpty == true) && playlists.isEmpty && playlistsError == nil {

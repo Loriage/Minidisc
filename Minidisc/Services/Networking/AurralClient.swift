@@ -134,14 +134,19 @@ actor AurralClient {
         self.session = session
     }
 
-    private func send(_ path: [String], method: String, query: [URLQueryItem] = [],
-                      body: Data? = nil, token: String? = nil, accept: String = "application/json",
-                      timeout: TimeInterval = 30) async throws -> Data {
+    private func apiURL(_ path: [String]) throws -> URL {
         var url = baseURL.appending(component: "api")
         for part in path {
             guard !part.isEmpty, part != ".", part != "..", !part.contains("/") else { throw URLError(.badURL) }
             url.append(component: part)
         }
+        return url
+    }
+
+    private func send(_ path: [String], method: String, query: [URLQueryItem] = [],
+                      body: Data? = nil, token: String? = nil, accept: String = "application/json",
+                      timeout: TimeInterval = 30) async throws -> Data {
+        var url = try apiURL(path)
         if !query.isEmpty { url.append(queryItems: query) }
         let cachePolicy: URLRequest.CachePolicy = accept == "image/*" ? .useProtocolCachePolicy : .reloadIgnoringLocalCacheData
         var request = URLRequest(url: url, cachePolicy: cachePolicy, timeoutInterval: timeout)
@@ -488,13 +493,24 @@ actor AurralClient {
         case .account: token = try await authenticate().token
         case .apiKey: token = nil
         }
-        let url = baseURL.appending(path: "api/library/\(file.streamRoute.rawValue)/\(file.albumID)/\(file.trackID)")
+        let url: URL
+        switch file.source {
+        case let .library(albumID, trackID, route):
+            url = try apiURL(["library", route.rawValue, String(albumID), String(trackID)])
+        case let .playlist(_, jobID):
+            url = try apiURL(["playlists", "stream", jobID])
+        }
         var request = URLRequest(url: url)
         authorize(&request, token: token)
         return .stream(url, customHeaders: request.allHTTPHeaderFields ?? [:])
     }
 
-    func albumArtwork(forPlaybackID id: String) async -> Data? {
+    func artwork(forPlaybackID id: String) async -> Data? {
+        let playlistPrefix = "aurral:\(playbackScope):playlist:"
+        if id.hasPrefix(playlistPrefix) {
+            let playlistID = String(id.dropFirst(playlistPrefix.count))
+            return try? await data(["playlists", "artwork", playlistID], accept: "image/*")
+        }
         let prefix = "aurral:\(playbackScope):album:"
         guard id.hasPrefix(prefix), let album = Int(id.dropFirst(prefix.count)) else { return nil }
         return try? await albumCover(String(album))
@@ -597,8 +613,24 @@ actor AurralClient {
                                        from: data(["discover", "playlists", playlist.provider, playlist.playlistID]))
     }
 
-    func saveBrowsePlaylist(_ playlist: AurralBrowsePlaylist) async throws {
-        _ = try await data(["discover", "playlists", playlist.provider, playlist.playlistID, "library"], method: "POST")
+    func saveBrowsePlaylist(_ playlist: AurralBrowsePlaylist) async throws -> String {
+        struct Response: Decodable { let playlistId: String }
+        let response = try await data(["discover", "playlists", playlist.provider, playlist.playlistID, "library"], method: "POST")
+        return try JSONDecoder().decode(Response.self, from: response).playlistId
+    }
+
+    func playbackQueue(playlistID: String) async throws -> PreparedPlaybackQueue {
+        let response = try await data(["playlists", "jobs", playlistID])
+        let jobs = try JSONDecoder().decode([AurralPlaylistJob].self, from: response)
+        // Jobs arrive in playlist order. "saved" only streams a preview.
+        let songs = jobs.compactMap { job -> DisplayableSong? in
+            guard job.status == "done", !job.id.isEmpty else { return nil }
+            return AurralFileReference(scope: playbackScope, source: .playlist(playlistID: playlistID, jobID: job.id))
+                .song(title: job.trackName, artist: job.artistName, album: job.albumName,
+                      durationMS: job.durationMs, format: job.streamFormat)
+        }
+        guard !songs.isEmpty else { throw AurralNoPlayableTracks() }
+        return PreparedPlaybackQueue(tracks: songs, startIndex: 0)
     }
 
     func missingReleases(mbid: String, artistID: String) async throws -> [AurralReleaseGroup] {

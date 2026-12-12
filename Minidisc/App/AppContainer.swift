@@ -167,7 +167,7 @@ final class AppContainer {
             aurralSettings.client(for: serverState.activeConnectionVersion)
         }
         artworkImageCache.additionalArtworkProvider = { id in
-            if id.hasPrefix("aurral:") { return await currentAurralClient()?.albumArtwork(forPlaybackID: id) }
+            if id.hasPrefix("aurral:") { return await currentAurralClient()?.artwork(forPlaybackID: id) }
             return await localStore.artwork(id)
         }
         artworkImageCache.persistCoversEnabled = cacheSettings.cacheArtwork

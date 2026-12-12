@@ -10,7 +10,7 @@ struct AurralArtistSections: View {
     let trackAvailabilityLoaded: Bool
     let canRequestAlbums: Bool
     let canMonitor: Bool
-    let canSavePlaylists: Bool
+    let canAccessPlaylists: Bool
     let pending: Bool
     let toggle: (AurralAlbumSource, AurralLibraryAvailability.Monitoring?) -> Void
 
@@ -67,7 +67,7 @@ struct AurralArtistSections: View {
         }
         shelf(.init("Featuring \(name)", table: "Aurral"), items: playlists) { playlist, _ in
             NavigationLink {
-                AurralBrowsePlaylistView(playlist: playlist, client: client, canSave: canSavePlaylists)
+                AurralBrowsePlaylistView(playlist: playlist, client: client, canAccessPlaylists: canAccessPlaylists)
             } label: {
                 AurralCatalogCell(grid: true, name: playlist.name, detail: playlist.curator) {
                     AurralCatalogArtwork(source: playlist.artworkUrl, symbol: "music.note.list", client: client)

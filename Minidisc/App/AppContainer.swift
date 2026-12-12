@@ -48,6 +48,7 @@ final class AppContainer {
     let trackSharingService: TrackSharingService
     let recommendationService: RecommendationService
     let listenBrainzService: ListenBrainzService
+    let lastFMService: LastFMService
     let externalProvidersStore: ExternalProvidersStore
     let externalArtworkCache = ExternalArtworkCache()
     let externalArtistImageResolver = ExternalArtistImageResolver()
@@ -207,6 +208,8 @@ final class AppContainer {
         let lbClient = ListenBrainzClient(transport: URLSessionListenBrainzTransport())
         let lb = ListenBrainzService(client: lbClient, keychain: keychain)
         listenBrainzService = lb
+        let lastFM = LastFMService(keychain: keychain, defaults: userDefaults, serverState: serverState)
+        lastFMService = lastFM
 
         // Allows selecting AVPlayer for playback diagnostics.
         let audioEngine: AudioEngine = ProcessInfo.processInfo.environment["MINIDISC_AUDIO_ENGINE"] == "avplayer"
@@ -229,6 +232,7 @@ final class AppContainer {
             toastService: toastService,
             statsService: stats,
             listenBrainzService: lb,
+            lastFMService: lastFM,
             playbackDiagnostics: playbackDiagnostics,
             engine: audioEngine,
             localMusicStore: localStore,
@@ -283,6 +287,7 @@ final class AppContainer {
                 await lidarrSettings.loadPersistedState()
             },
             Task { [aurralSettings] in await aurralSettings.loadPersistedState() },
+            Task { [lastFM] in await lastFM.loadPersistedState() },
             Task { [externalArtworkCache] in
                 guard !Task.isCancelled else { return }
                 await externalArtworkCache.runGarbageCollection()

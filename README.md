@@ -63,6 +63,7 @@ If you want the largest set of functions on Mac and iPhone, use Cassette. If you
 
 - **Wrapped** gives you a summary of your year of listening.
 - **ListenBrainz** scrobbles your plays and gets recommendations for you.
+- **Last.fm** can scrobble your plays, share Now Playing, and suggest similar artists in Discover. Connect with your [Last.fm API key and shared secret](https://www.last.fm/api/account/create) in Settings → Integrations → Last.fm. If your server already scrobbles to Last.fm, leave scrobbling off in Minidisc.
 - **AudioMuse-AI** builds weekly mood playlists from the sound of your music.
 - **Lidarr** manages your music collection from the app: add artists, monitor and search for missing albums, pick releases with an interactive search, and follow the download queue with manual import.
 - **Aurral** lets you request artists and albums, follow their status, and create, schedule, or run Flows. It can also connect to a separate Aurral instance using a personal API key.
@@ -73,6 +74,7 @@ If you want the largest set of functions on Mac and iPhone, use Cassette. If you
 
 - Minidisc does not track you. Library and playback traffic goes directly to your configured server.
 - If you use LRCLIB for lyrics, directly or as a fallback, it receives song details but never your server credentials.
+- Last.fm recommendations use your Last.fm username and top artists. Scrobbling and Now Playing are separate opt-ins. Offline scrobbles stay on this device until sent. Disconnecting clears the queue.
 - Minidisc keeps your credentials only in the iOS Keychain.
 - Minidisc can send custom HTTP headers for a server behind a reverse proxy, for example Cloudflare Access or Authelia.
 
@@ -122,7 +124,7 @@ This information is for developers:
 - **Services.** Swift actors, for example `PlayerService` and `LibraryService`, that do not import SwiftUI or UIKit.
 - **Playback.** `AudioStreamingEngine` uses a custom [AudioStreaming fork](https://github.com/Loriage/AudioStreaming) for gapless playback, crossfades, ReplayGain, and Opus support. It connects to `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter` for system playback controls.
 - **Subsonic API.** [SwiftSonic](https://github.com/CassetteLab/swiftsonic) handles Subsonic and OpenSubsonic requests.
-- **Integrations.** ListenBrainz, AudioMuse-AI, and Lidarr each have their own client and settings.
+- **Integrations.** ListenBrainz, Last.fm, AudioMuse-AI, and Lidarr each have their own client and settings.
 - **Persistence.** SwiftData for the app data, and Keychain for the credentials.
 - **Concurrency.** Swift 6 strict concurrency.
 - **Dependencies.** SwiftSonic and the AudioStreaming fork. AudioStreaming also brings in Ogg, Vorbis, and Opus codec packages.

@@ -854,6 +854,14 @@ private struct IntegrationsSettingsView: View {
                     Text("ListenBrainz")
                         .foregroundStyle(.primary)
                 }
+                if let container {
+                    NavigationLink {
+                        LastFMSettingsView(service: container.lastFMService)
+                    } label: {
+                        Text(verbatim: "Last.fm")
+                            .foregroundStyle(.primary)
+                    }
+                }
                 if container?.serverState.activeServer != nil {
                     NavigationLink {
                         AudioMuseSettingsView()

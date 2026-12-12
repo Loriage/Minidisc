@@ -66,6 +66,10 @@ struct MinidiscApp: App {
                 .task(id: launchAttempt) {
                     await launchIfNeeded()
                 }
+                .task(id: activeContainer?.serverState.isOnline) {
+                    guard let container = activeContainer, container.serverState.isOnline else { return }
+                    await container.lastFMService.flushOfflineQueue()
+                }
                 .task(id: activeContainer?.serverState.libraryIndexPreparationSnapshot) {
                     guard let container = activeContainer else { return }
                     let snapshot = container.serverState.libraryIndexPreparationSnapshot

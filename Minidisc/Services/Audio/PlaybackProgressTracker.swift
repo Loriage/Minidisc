@@ -8,13 +8,12 @@ nonisolated struct PlaybackProgressTracker {
     private(set) var accumulatedTime: TimeInterval = 0
     private(set) var trackStartDate: Date?
     private var lastProgress: TimeInterval?
+    private var didReportNowPlaying = false
     private var didReachScrobbleThreshold = false
 
     mutating func startTrack(at date: Date = Date()) {
-        accumulatedTime = 0
+        reset()
         trackStartDate = date
-        lastProgress = nil
-        didReachScrobbleThreshold = false
     }
 
     /// Starts tracking an item that was already audible on a standby deck during a crossfade.
@@ -24,16 +23,17 @@ nonisolated struct PlaybackProgressTracker {
         baseline: TimeInterval,
         accumulatedTime: TimeInterval
     ) {
+        reset()
         self.accumulatedTime = Self.isValid(accumulatedTime) ? accumulatedTime : 0
         trackStartDate = date
         lastProgress = Self.isValid(baseline) ? baseline : nil
-        didReachScrobbleThreshold = false
     }
 
     mutating func reset() {
         accumulatedTime = 0
         trackStartDate = nil
         lastProgress = nil
+        didReportNowPlaying = false
         didReachScrobbleThreshold = false
     }
 
@@ -73,6 +73,13 @@ nonisolated struct PlaybackProgressTracker {
             accumulatedTime += delta
         }
         lastProgress = progress
+    }
+
+    /// Skip brief previews without counting time spent paused or buffering.
+    mutating func shouldReportNowPlaying() -> Bool {
+        guard !didReportNowPlaying, accumulatedTime >= 3 else { return false }
+        didReportNowPlaying = true
+        return true
     }
 
     mutating func scrobbleStartDateIfThresholdMet(

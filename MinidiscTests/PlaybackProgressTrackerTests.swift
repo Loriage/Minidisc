@@ -42,6 +42,25 @@ struct PlaybackProgressTrackerTests {
         return tracker
     }
 
+    @Test("Now Playing fires once per play after audible progress, including repeats and crossfades")
+    func nowPlayingThreshold() {
+        var tracker = makeTracker(accumulatedTime: 2)
+        tracker.record(progress: 3, isPlaying: false)
+        tracker.resume(at: 60)
+        let reportedAfterSeek = tracker.shouldReportNowPlaying()
+        #expect(!reportedAfterSeek)
+        tracker.record(progress: 61, isPlaying: true)
+        let first = tracker.shouldReportNowPlaying()
+        let duplicate = tracker.shouldReportNowPlaying()
+        #expect(first && !duplicate)
+        tracker.startTrack()
+        let reportedAtStart = tracker.shouldReportNowPlaying()
+        #expect(!reportedAtStart)
+        tracker.startTrack(at: Date(), baseline: 25, accumulatedTime: 4)
+        let reportedAfterCrossfade = tracker.shouldReportNowPlaying()
+        #expect(reportedAfterCrossfade)
+    }
+
     @Test("counts only continuous forward progress")
     func countsContinuousProgress() {
         var tracker = PlaybackProgressTracker()

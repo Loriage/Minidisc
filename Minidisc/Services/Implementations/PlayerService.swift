@@ -121,6 +121,7 @@ actor PlayerService: PlayerServiceProtocol {
     private let toastService: ToastService
     private let statsService: StatsService
     private let listenBrainzService: ListenBrainzService
+    private let lastFMService: LastFMService
     private let playbackDiagnostics: PlaybackDiagnostics
     private let networkRecoveryTiming: PlaybackNetworkRecoveryTiming
 
@@ -173,6 +174,7 @@ actor PlayerService: PlayerServiceProtocol {
     private var lastNowPlayingPushElapsed: TimeInterval?
     private var subsonicPlayingNowTask: Task<Void, Never>?
     private var playingNowTask: Task<Void, Never>?
+    private var lastFMNowPlayingTask: Task<Void, Never>?
     private var cacheDownloadTask: Task<Void, Never>?
     private let cacheSession: URLSession
     private var prefetchScheduled = false
@@ -268,6 +270,7 @@ actor PlayerService: PlayerServiceProtocol {
         toastService: ToastService,
         statsService: StatsService,
         listenBrainzService: ListenBrainzService,
+        lastFMService: LastFMService,
         playbackDiagnostics: PlaybackDiagnostics = PlaybackDiagnostics(),
         engine: AudioEngine,
         networkRecoveryTiming: PlaybackNetworkRecoveryTiming = PlaybackNetworkRecoveryTiming(),
@@ -296,6 +299,7 @@ actor PlayerService: PlayerServiceProtocol {
         self.toastService = toastService
         self.statsService = statsService
         self.listenBrainzService = listenBrainzService
+        self.lastFMService = lastFMService
         self.playbackDiagnostics = playbackDiagnostics
         self.networkRecoveryTiming = networkRecoveryTiming
         self.audioSession = audioSession
@@ -3445,10 +3449,20 @@ actor PlayerService: PlayerServiceProtocol {
         subsonicPlayingNowTask = nil
         playingNowTask?.cancel()
         playingNowTask = nil
+        lastFMNowPlayingTask?.cancel()
+        lastFMNowPlayingTask = nil
     }
 
     private func checkScrobbleThreshold() async {
         guard let song = await MainActor.run(body: { state.currentTrack }) else { return }
+        if playbackProgressTracker.shouldReportNowPlaying() {
+            lastFMNowPlayingTask?.cancel()
+            lastFMNowPlayingTask = Task { @MainActor [state, lastFMService] in
+                guard state.playbackState == .playing, !state.isLiveStream,
+                      state.currentTrack?.id == song.id else { return }
+                await lastFMService.notifyTrackStarted(song: song)
+            }
+        }
         fireScrobbleIfThresholdMet(song: song)
     }
 
@@ -3467,6 +3481,9 @@ actor PlayerService: PlayerServiceProtocol {
         }
         Task { [listenBrainzService] in
             await listenBrainzService.notifyScrobbleThreshold(song: song, startDate: startDate)
+        }
+        Task { [lastFMService] in
+            await lastFMService.notifyScrobbleThreshold(song: song, startDate: startDate)
         }
     }
 

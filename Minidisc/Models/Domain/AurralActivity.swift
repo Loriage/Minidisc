@@ -1,5 +1,37 @@
 import Foundation
 
+nonisolated struct AurralHistoryPage: Decodable, Sendable {
+    let items: [Entry]
+    let total: Int
+
+    struct Entry: Decodable, Identifiable, Sendable {
+        let id: String
+        let status: String
+        let statusLabel: String?
+        let title: String
+        let subtitle: String?
+        let artistName: String?
+        let albumName: String?
+        let trackName: String?
+        let requestedAt: String?
+        let completedAt: String?
+
+        var displayTitle: String { text(trackName) ?? text(albumName) ?? title }
+        var displaySubtitle: String? { text(artistName) ?? text(subtitle) }
+
+        private func text(_ value: String?) -> String? {
+            guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+            return trimmed
+        }
+
+        var date: Date? {
+            guard let value = completedAt ?? requestedAt else { return nil }
+            return (try? Date(value, strategy: .iso8601)) ??
+                (try? Date(value, strategy: .iso8601.time(includingFractionalSeconds: true)))
+        }
+    }
+}
+
 nonisolated struct AurralActivityJob: Decodable, Identifiable, Sendable {
     enum Action: String { case approve, deny }
 

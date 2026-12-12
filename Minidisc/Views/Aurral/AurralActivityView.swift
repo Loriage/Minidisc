@@ -38,6 +38,14 @@ struct AurralActivityView: View {
         }
         .navigationTitle("Activity")
         .navigationBarTitleDisplayModeInline()
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                NavigationLink { AurralHistoryView(client: client) } label: {
+                    Label { Text("History", tableName: "Aurral") } icon: { Image(systemName: "clock.arrow.circlepath") }
+                }
+                .accessibilityIdentifier("aurral.activity.history")
+            }
+        }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             await load()

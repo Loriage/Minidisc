@@ -34,6 +34,23 @@ struct AurralClientTests {
         try await client.resolve(album.jobs[1], action: .deny)
     }
 
+    @Test func historyUsesServerGroupingAndCompletionDates() async throws {
+        let api = client()
+        let page = try await api.history(limit: 2)
+        #expect(page.total == 3)
+        #expect(page.items.map(\.displayTitle) == ["Future Present Past", "Poison Ivy"])
+        let album = try #require(page.items.first)
+        #expect(album.displaySubtitle == "The Strokes")
+        let completed = try Date("2026-01-02T03:04:05Z", strategy: .iso8601)
+        #expect(album.date == completed)
+        let track = try #require(page.items.last)
+        #expect(track.status == "failed")
+        #expect(track.date != nil)
+        let next = try await api.history(offset: page.items.count, limit: 2)
+        #expect(next.items.map(\.displayTitle) == ["Created a playlist"])
+        #expect(next.items.first?.date == nil)
+    }
+
     @Test func discoverShelvesUseProviderIdentityAndWebOrdering() async throws {
         let api = client()
         let personal = try await api.madeForYouPlaylists()
@@ -493,6 +510,15 @@ private nonisolated final class AurralProtocol: URLProtocol, @unchecked Sendable
             return (200, #"{"success":true,"remains":true}"#)
         case ("POST", "/aurral/api/library/albums/request") where body == ["artistName":"Artist","albumName":"Album","artistMbid":"a","albumMbid":"rg"]:
             return (200, "{}")
+        case ("GET", "/aurral/api/requests/page") where url.query == "view=history&offset=0&limit=2":
+            return (200, #"""
+            {"total":3,"items":[
+              {"id":"album","status":"completed","statusLabel":"Completed","title":"Album download","albumName":"Future Present Past","artistName":"The Strokes","completedAt":"2026-01-02T03:04:05.000Z","requestedAt":"2026-01-01T10:00:00Z","children":[{"id":"child"}]},
+              {"id":"track","status":"failed","title":"Failed to download Poison Ivy","albumName":"Woman From Tokyo","trackName":"Poison Ivy","requestedAt":"2026-01-01T12:00:00Z"}
+            ]}
+            """#)
+        case ("GET", "/aurral/api/requests/page") where url.query == "view=history&offset=2&limit=2":
+            return (200, #"{"total":3,"items":[{"id":"event","status":"completed","title":"Created a playlist","trackName":" ","requestedAt":"invalid"}]}"#)
         case ("GET", "/aurral/api/playlists/jobs") where url.query == "status=blocked":
             return (200, #"""
             [

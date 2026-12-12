@@ -212,6 +212,13 @@ actor AurralClient {
         return try await JSONDecoder().decode(Response.self, from: data(["auth", "me"])).user
     }
 
+    func history(offset: Int = 0, limit: Int = 50) async throws -> AurralHistoryPage {
+        let query = [URLQueryItem(name: "view", value: "history"),
+                     URLQueryItem(name: "offset", value: String(offset)),
+                     URLQueryItem(name: "limit", value: String(limit))]
+        return try await JSONDecoder().decode(AurralHistoryPage.self, from: data(["requests", "page"], query: query))
+    }
+
     func reviewJobs() async throws -> [AurralActivityJob] {
         let response = try await data(["playlists", "jobs"], query: [.init(name: "status", value: "blocked")])
         let jobs = try JSONDecoder().decode([AurralActivityJob].self, from: response)

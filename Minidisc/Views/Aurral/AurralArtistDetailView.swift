@@ -49,7 +49,7 @@ struct AurralArtistDetailView: View {
                                 defer { pending = false }
                                 do { try await addToLibrary(false) } catch { actionError = error.localizedDescription }
                             }
-                        } label: { Label { Text("Add to Aurral", tableName: "Aurral") } icon: { Image(systemName: "plus") } }
+                        } label: { action(.init("Add to Aurral", table: "Aurral"), icon: "plus") }
                         .buttonStyle(.bordered).tint(.minidiscAccent).disabled(pending)
                         .padding(.horizontal, MinidiscSpacing.l)
                     }

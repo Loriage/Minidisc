@@ -56,6 +56,7 @@ final class AppContainer {
     let crossfadeSettings: CrossfadeSettings
     let streamSettings: StreamSettings
     let lidarrSettings: LidarrSettings
+    let aurralSettings: AurralSettings
     private var lifecycleTasks: [Task<Void, Never>] = []
 
     init(
@@ -88,6 +89,7 @@ final class AppContainer {
         let keychain = KeychainService()
         keychainService = keychain
         lidarrSettings = LidarrSettings(keychain: keychain, defaults: userDefaults)
+        aurralSettings = AurralSettings(keychain: keychain)
 
         let favoritesStore = OfflineFavoritesStore(directory: inMemory
             ? URL.temporaryDirectory.appendingPathComponent("minidisc-favorites-\(UUID())")
@@ -161,7 +163,13 @@ final class AppContainer {
 
         artworkImageCache = ArtworkImageCache(downloadService: download, libraryService: library)
         artworkImageCache.quality = cacheSettings.artworkQuality
-        artworkImageCache.localArtworkProvider = { id in await localStore.artwork(id) }
+        let currentAurralClient: @MainActor @Sendable () -> AurralClient? = { [aurralSettings, serverState] in
+            aurralSettings.client(for: serverState.activeConnectionVersion)
+        }
+        artworkImageCache.additionalArtworkProvider = { id in
+            if id.hasPrefix("aurral:") { return await currentAurralClient()?.artwork(forPlaybackID: id) }
+            return await localStore.artwork(id)
+        }
         artworkImageCache.persistCoversEnabled = cacheSettings.cacheArtwork
         artworkImageCache.networkAccessAllowed = { [serverState] in serverState.isOnline }
         offlineArtworkSync = OfflineArtworkSync(state: serverState, settings: cacheSettings, downloads: download,
@@ -223,7 +231,8 @@ final class AppContainer {
             listenBrainzService: lb,
             playbackDiagnostics: playbackDiagnostics,
             engine: audioEngine,
-            localMusicStore: localStore
+            localMusicStore: localStore,
+            aurralClient: currentAurralClient
         )
         _player = player
         playerService = player
@@ -273,6 +282,7 @@ final class AppContainer {
                 guard !Task.isCancelled else { return }
                 await lidarrSettings.loadPersistedState()
             },
+            Task { [aurralSettings] in await aurralSettings.loadPersistedState() },
             Task { [externalArtworkCache] in
                 guard !Task.isCancelled else { return }
                 await externalArtworkCache.runGarbageCollection()

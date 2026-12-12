@@ -17,10 +17,10 @@ struct PlayerAlbumNavigationTests {
     }
 
     @Test(arguments: PlayerAlbumNavigation.Tab.allCases)
-    func retainsTheCurrentTabWithHomeFallbackForLidarr(tab: PlayerAlbumNavigation.Tab) throws {
+    func retainsTheCurrentTabWithHomeFallbackForIntegrations(tab: PlayerAlbumNavigation.Tab) throws {
         let navigation = PlayerAlbumNavigation()
         #expect(navigation.action(for: try destination(), from: tab, activeServerID: serverID)
-                == .push(tab == .lidarr ? .home : tab))
+                == .push([.lidarr, .aurral].contains(tab) ? .home : tab))
     }
 
     @Test func revealsOnlyTheAlbumVisibleInTheTargetTabAndServer() throws {

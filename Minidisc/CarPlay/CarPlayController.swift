@@ -25,6 +25,21 @@ final class CarPlayController: NSObject, CPNowPlayingTemplateObserver, CPTabBarT
         library = CarPlayLibrary(container: container)
     }
 
+    // CarPlay raises an Objective-C exception if a transition fails without a completion handler.
+    // Log the refusal without trying to present another template on the same connection.
+    static func templateCompletion(
+        _ operation: String,
+        then completion: @escaping @MainActor (Bool) -> Void = { _ in }
+    ) -> @MainActor @Sendable (Bool, Error?) -> Void {
+        { success, error in
+            if !success {
+                let failure = error as NSError?
+                logger.error("CarPlay refused \(operation, privacy: .public): \(failure?.domain ?? "unknown", privacy: .public) (\(failure?.code ?? 0))")
+            }
+            completion(success)
+        }
+    }
+
     func start() {
         connected = true
         for (template, symbol) in [(home, "house"), (browse, "music.note.house"),
@@ -34,9 +49,7 @@ final class CarPlayController: NSObject, CPNowPlayingTemplateObserver, CPTabBarT
         }
         let tabs = CPTabBarTemplate(templates: [home, browse, playlists, queue])
         tabs.delegate = self
-        interface.setRootTemplate(tabs, animated: false) { success, _ in
-            if !success { Self.logger.error("CarPlay root template could not be installed") }
-        }
+        interface.setRootTemplate(tabs, animated: false, completion: Self.templateCompletion("install tabs"))
         buildLibraryMenu()
         CPNowPlayingTemplate.shared.add(self)
         observePlayback()
@@ -72,7 +85,9 @@ final class CarPlayController: NSObject, CPNowPlayingTemplateObserver, CPTabBarT
         if let displayedContext, displayedContext != library.context {
             for task in loads.values { task.cancel() }
             loads.removeAll()
-            interface.popToRootTemplate(animated: false, completion: nil)
+            if interface.templates.count > 1 {
+                interface.popToRootTemplate(animated: false, completion: Self.templateCompletion("reset library"))
+            }
         }
         displayedContext = library.context
         load(.recent, into: home)
@@ -342,7 +357,7 @@ final class CarPlayController: NSObject, CPNowPlayingTemplateObserver, CPTabBarT
     private func showNowPlaying() {
         guard connected, interface.topTemplate !== CPNowPlayingTemplate.shared else { return }
         if interface.templates.contains(where: { $0 === CPNowPlayingTemplate.shared }) {
-            interface.pop(to: CPNowPlayingTemplate.shared, animated: true, completion: nil)
+            interface.pop(to: CPNowPlayingTemplate.shared, animated: true, completion: Self.templateCompletion("return to player"))
         } else {
             push(CPNowPlayingTemplate.shared)
         }
@@ -352,13 +367,14 @@ final class CarPlayController: NSObject, CPNowPlayingTemplateObserver, CPTabBarT
         guard connected else { completion(false); return }
         // Audio apps may stack at most five templates. Deep artist navigation must still
         // allow opening Now Playing and its queue without a rejected sixth template.
+        let pushTemplate: @MainActor (Bool) -> Void = { [weak self] canPush in
+            guard let self, self.connected, canPush else { completion(false); return }
+            self.interface.pushTemplate(template, animated: true, completion: Self.templateCompletion("push", then: completion))
+        }
         if interface.templates.count >= 5 {
-            interface.popToRootTemplate(animated: false) { [weak self] success, _ in
-                guard let self, self.connected, success else { completion(false); return }
-                self.interface.pushTemplate(template, animated: true) { success, _ in completion(success) }
-            }
+            interface.popToRootTemplate(animated: false, completion: Self.templateCompletion("reset stack", then: pushTemplate))
         } else {
-            interface.pushTemplate(template, animated: true) { success, _ in completion(success) }
+            pushTemplate(true)
         }
     }
 
@@ -392,10 +408,11 @@ final class CarPlayController: NSObject, CPNowPlayingTemplateObserver, CPTabBarT
             catch {
                 guard connected, !UserFacingError.isCancellation(error), interface.presentedTemplate == nil else { return }
                 let dismiss = CPAlertAction(title: String(localized: "OK"), style: .default) { [weak self] _ in
-                    self?.interface.dismissTemplate(animated: true, completion: nil)
+                    guard let self, self.connected, self.interface.presentedTemplate is CPAlertTemplate else { return }
+                    self.interface.dismissTemplate(animated: true, completion: Self.templateCompletion("dismiss alert"))
                 }
                 interface.presentTemplate(CPAlertTemplate(titleVariants: [UserFacingError.from(error).displayMessage],
-                                                         actions: [dismiss]), animated: true, completion: nil)
+                                                         actions: [dismiss]), animated: true, completion: Self.templateCompletion("show alert"))
             }
         }
     }

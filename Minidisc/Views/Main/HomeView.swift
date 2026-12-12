@@ -5,7 +5,6 @@ struct HomeView: View {
     @Environment(\.appContainer) private var container
     @Environment(ArtworkImageCache.self) private var artworkImageCache
     @State private var viewModel: HomeFeedViewModel?
-    @State private var showSettings = false
     @State private var loadedServerID: UUID?
 
     private struct LoadIdentity: Hashable { let serverID: UUID?; let online: Bool }
@@ -34,13 +33,6 @@ struct HomeView: View {
         }
         .navigationTitle("Home")
         .toolbarTitleDisplayMode(.inlineLarge)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Settings", systemImage: "gearshape.fill") { showSettings = true }
-                    .tint(.primary)
-            }
-        }
-        .sheet(isPresented: $showSettings) { SettingsSheet() }
         .navigationDestination(for: HomeDestination.self) { destination in
             resolve(destination)
         }

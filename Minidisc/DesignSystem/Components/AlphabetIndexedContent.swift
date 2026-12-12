@@ -10,6 +10,7 @@ struct AlphabetScrollEntry: Identifiable {
 /// onChange then resolves the anchor from that updated view hierarchy.
 struct AlphabetIndexedContent<Content: View>: View {
     let entries: [AlphabetScrollEntry]
+    var minimumLetterCount = 1
     var prepareJump: (() -> Void)? = nil
     @ViewBuilder let content: () -> Content
     @State private var destination: String?
@@ -19,8 +20,9 @@ struct AlphabetIndexedContent<Content: View>: View {
         ScrollViewReader { proxy in
             content()
                 .safeAreaInset(edge: .trailing, spacing: 0) {
-                    if !entries.isEmpty {
-                        AlphabetJumpBar(availableLetters: entries.availableAlphabetLetters(keyPath: \.name)) { letter in
+                    let letters = entries.availableAlphabetLetters(keyPath: \.name)
+                    if letters.count >= minimumLetterCount {
+                        AlphabetJumpBar(availableLetters: letters) { letter in
                             guard let id = firstAlphabetItemID(forLetter: letter, in: entries, keyPath: \.name) else { return }
                             prepareJump?()
                             destination = id

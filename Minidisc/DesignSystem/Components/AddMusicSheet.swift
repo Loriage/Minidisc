@@ -211,17 +211,10 @@ private struct AddMusicSongRow: View {
         Button {
             selection.toggle(song)
         } label: {
-            HStack(spacing: MinidiscSpacing.l) {
-                CoverArtView(id: song.coverArtId ?? song.id, size: 120, cornerRadius: MinidiscCornerRadius.standard)
-                    .frame(width: 52, height: 52)
-                    .minidiscCoverStyle(cornerRadius: MinidiscCornerRadius.standard)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(song.title).font(.minidiscCellTitle).lineLimit(1)
-                    if let artist = song.artist {
-                        Text(artist).font(.minidiscCellSubtitle).foregroundStyle(.secondary).lineLimit(1)
-                    }
+            HStack(spacing: MinidiscSpacing.s) {
+                MinidiscShelfRowLabel(title: song.title, subtitle: song.artist) {
+                    CoverArtView(id: song.coverArtId ?? song.id, size: 120, cornerRadius: MinidiscCornerRadius.standard)
                 }
-                Spacer(minLength: MinidiscSpacing.s)
                 trailingIcon
             }
             .contentShape(Rectangle())
@@ -345,10 +338,9 @@ private struct AddMusicSongShelf: View {
     let title: LocalizedStringKey
 
     @Environment(\.appContainer) private var container
-    @State private var pages: [[DisplayableSong]] = []
+    @State private var songs: [DisplayableSong] = []
     @State private var phase: AddMusicLoadPhase = .loading
 
-    private static let rowsPerPage = 4
     private static let albumsToScan = 5
     private static let songLimit = 24
 
@@ -357,38 +349,14 @@ private struct AddMusicSongShelf: View {
             Text(title)
                 .font(.minidiscShelfTitle)
                 .padding(.horizontal, MinidiscSpacing.l)
-            if pages.isEmpty {
+            if songs.isEmpty {
                 AddMusicPhaseView(phase: phase, emptyText: "No songs")
                     .padding(.horizontal, MinidiscSpacing.l)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: MinidiscSpacing.l) {
-                        ForEach(Array(pages.enumerated()), id: \.offset) { _, page in
-                            songPage(page)
-                        }
-                    }
-                    .scrollTargetLayout()
-                }
-                .contentMargins(.horizontal, MinidiscSpacing.l, for: .scrollContent)
-                .scrollTargetBehavior(.viewAligned)
+                MinidiscPagedRows(items: songs) { AddMusicSongRow(song: $0) }
             }
         }
         .task { await load() }
-    }
-
-    private func songPage(_ songs: [DisplayableSong]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(songs) { song in
-                AddMusicSongRow(song: song)
-                    .padding(.vertical, MinidiscSpacing.xs)
-                if song.id != songs.last?.id {
-                    Divider().padding(.leading, 68)
-                }
-            }
-        }
-        .containerRelativeFrame(.horizontal) { length, _ in
-            length - MinidiscSpacing.s
-        }
     }
 
     private func load() async {
@@ -405,11 +373,8 @@ private struct AddMusicSongShelf: View {
                 let detail = try? await svc.album(id: album.id)
                 songs += (detail?.song ?? []).map { DisplayableSong(from: $0) }
             }
-            songs = Array(songs.prefix(Self.songLimit))
-            pages = stride(from: 0, to: songs.count, by: Self.rowsPerPage).map { start in
-                Array(songs[start..<min(start + Self.rowsPerPage, songs.count)])
-            }
-            phase = pages.isEmpty ? .empty : .loaded
+            self.songs = Array(songs.prefix(Self.songLimit))
+            phase = self.songs.isEmpty ? .empty : .loaded
         } catch {
             Logger.library.error("[ADD-MUSIC] recent shelf failed: \(error, privacy: .public)")
             phase = .failed

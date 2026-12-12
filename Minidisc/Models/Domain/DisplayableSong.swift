@@ -25,7 +25,10 @@ nonisolated struct DisplayableSong: Identifiable, Hashable, Sendable, Codable {
     let replayGainFallbackGain: Double?
     var localFile: LocalFileReference? = nil
 
+    var aurralFile: AurralFileReference?
+
     var isLocalFile: Bool { localFile != nil }
+    var usesSubsonicID: Bool { localFile == nil && aurralFile == nil }
 }
 
 extension DisplayableSong {

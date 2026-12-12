@@ -47,7 +47,8 @@ actor CoverFetchGate {
 
         let waiterID = UUID()
         Logger.artworkCache.debug("[NET-COVER] gate: queued (limit=\(self.limit) busy, waiters=\(self.waiters.count + 1))")
-        let acquired = await withTaskCancellationHandler {
+        // Keep queue mutation and the permit handoff isolated even in optimized builds.
+        let acquired = await withTaskCancellationHandler(operation: {
             await withCheckedContinuation { continuation in
                 if Task.isCancelled {
                     continuation.resume(returning: false)
@@ -55,9 +56,9 @@ actor CoverFetchGate {
                     waiters.append(Waiter(id: waiterID, continuation: continuation))
                 }
             }
-        } onCancel: {
+        }, onCancel: {
             Task { await self.cancelWaiter(id: waiterID) }
-        }
+        }, isolation: self)
 
         guard acquired else { throw CancellationError() }
         if Task.isCancelled {
@@ -283,13 +284,14 @@ final class ArtworkImageCache {
         completedRevalidationCount
     }
 
-    var localArtworkProvider: (@Sendable (String) async -> Data?)?
+    var additionalArtworkProvider: (@Sendable (String) async -> Data?)?
 
     func loadCached(coverArtId: String?, tier: ArtworkTier = .thumb,
                     fallbackToThumbnail: Bool = true, requireQuality: Bool = false) async -> PlatformImage? {
         guard !Task.isCancelled, let coverArtId else { return nil }
         if let image = cached(for: coverArtId, tier: tier) { return image }
         if coverArtId.hasPrefix("local:") { return await load(coverArtId: coverArtId, tier: tier) }
+        if coverArtId.hasPrefix("aurral:") { return nil }
         let epoch = cacheEpoch
         let generation = coverGeneration(for: coverArtId)
         let requestedQuality = quality
@@ -343,9 +345,9 @@ final class ArtworkImageCache {
         guard !Task.isCancelled, let coverArtId else { return nil }
 
         let key = cacheKey(id: coverArtId, tier: tier)
-        if coverArtId.hasPrefix("local:") {
+        if coverArtId.hasPrefix("local:") || coverArtId.hasPrefix("aurral:") {
             if let hit = cache[key] { touch(key); return hit }
-            guard let data = await localArtworkProvider?(coverArtId) else { return nil }
+            guard let data = await additionalArtworkProvider?(coverArtId) else { return nil }
             let image = await Task.detached(priority: .userInitiated) {
                 Self.thumbnailImage(from: data, maxDimension: tier.decodePixels)
             }.value
@@ -433,8 +435,8 @@ final class ArtworkImageCache {
         let epoch = cacheEpoch
         let generation = coverGeneration(for: coverArtId)
         if let source = lastHeroSource, source.id == coverArtId { return source.data }
-        if coverArtId.hasPrefix("local:") {
-            let data = await localArtworkProvider?(coverArtId)
+        if coverArtId.hasPrefix("local:") || coverArtId.hasPrefix("aurral:") {
+            let data = await additionalArtworkProvider?(coverArtId)
             guard cacheEpoch == epoch, coverGeneration(for: coverArtId) == generation else { return nil }
             return data
         }

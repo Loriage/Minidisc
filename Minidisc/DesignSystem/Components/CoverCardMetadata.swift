@@ -7,10 +7,11 @@ struct CoverCardMetadata: View {
     var detail: String? = nil
     var titleColor: Color = .primary
     var secondaryColor: Color = .secondary
+    var inLibrary = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: title)
+            LibraryPresenceTitle(title: title, inLibrary: inLibrary)
                 .font(.minidiscCellTitle)
                 .foregroundStyle(titleColor)
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
@@ -34,5 +35,26 @@ struct CoverCardMetadata: View {
             }
         }
         .fixedSize(horizontal: false, vertical: dynamicTypeSize.isAccessibilitySize)
+    }
+}
+
+struct LibraryPresenceTitle: View {
+    let title: String
+    let inLibrary: Bool
+
+    var body: some View {
+        if inLibrary {
+            HStack(spacing: MinidiscSpacing.xs) {
+                Text(verbatim: title)
+                Image(systemName: "checkmark.circle")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.green)
+                    .fixedSize()
+                    .accessibilityLabel(Text("Already in library", tableName: "Aurral"))
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            Text(verbatim: title)
+        }
     }
 }

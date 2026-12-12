@@ -2,11 +2,12 @@ import OSLog
 import SwiftUI
 
 struct SettingsSheet: View {
+    let compactNavigation: Bool
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            SettingsView()
+            SettingsView(compactNavigation: compactNavigation)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -19,6 +20,7 @@ struct SettingsSheet: View {
 }
 
 struct SettingsView: View {
+    var compactNavigation = true
     @Environment(\.appContainer) private var container
     @State private var downloadsVM: DownloadsViewModel?
 
@@ -52,7 +54,7 @@ struct SettingsView: View {
             serverSection()
             Section {
                 NavigationLink {
-                    ApplicationSettingsView()
+                    ApplicationSettingsView(compactNavigation: compactNavigation)
                 } label: {
                     Label("Application", systemImage: "paintbrush")
                         .foregroundStyle(.primary)
@@ -866,6 +868,11 @@ private struct IntegrationsSettingsView: View {
                     Text("Lidarr")
                         .foregroundStyle(.primary)
                 }
+                if let container {
+                    NavigationLink("Aurral") {
+                        AurralSettingsView(settings: container.aurralSettings)
+                    }
+                }
                 NavigationLink {
                     ExternalProvidersSettingsView()
                 } label: {
@@ -881,6 +888,7 @@ private struct IntegrationsSettingsView: View {
 }
 
 private struct ApplicationSettingsView: View {
+    let compactNavigation: Bool
     @Environment(\.appContainer) private var container
     @AppStorage("minidisc.appTheme") private var theme: AppTheme = .system
 
@@ -902,6 +910,9 @@ private struct ApplicationSettingsView: View {
                     }
                 }
                 .tint(.primary)
+                NavigationLink {
+                    NavigationTabsSettingsView(compact: compactNavigation)
+                } label: { Text("Navigation bar") }
             } header: {
                 Text("Appearance")
             } footer: {

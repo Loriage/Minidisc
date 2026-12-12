@@ -23,6 +23,7 @@ final class ArtistDetailViewModel {
 
     var biography: String?
     var lastFmURL: URL?
+    private(set) var infoMusicBrainzID: String?
     var isLoadingArtistInfo = true
 
     /// True when the screen is showing the downloaded copy rather than the server's catalogue.
@@ -132,6 +133,7 @@ final class ArtistDetailViewModel {
         similarArtists = []
         biography = nil
         lastFmURL = nil
+        infoMusicBrainzID = nil
         isLoadingTopSongs = false
         isLoadingLikedSongs = false
         isLoadingSimilarArtists = false
@@ -183,6 +185,7 @@ final class ArtistDetailViewModel {
             let info = try await libraryService.getArtistInfo(forArtistID: artistId, count: 20)
             let cleaned = info.biography?.strippingArtistBioMarkup
             biography = (cleaned?.isEmpty ?? true) ? nil : cleaned
+            infoMusicBrainzID = info.musicBrainzId
             lastFmURL = info.lastFmUrl.flatMap(URL.init(string:))
         } catch {
             Logger.recommendations.warning("artistInfo failed for \(self.artistId): \(error)")

@@ -22,7 +22,7 @@
 
 ## What is Minidisc?
 
-Minidisc is an opinionated music player for iOS, written in Swift and SwiftUI. Play local files, stream from your own server, or bring both together in one library. It uses the Subsonic and OpenSubsonic API, so it works with [Navidrome](https://www.navidrome.org) and with other servers that follow these standards.
+Minidisc is an opinionated music player for iOS, written in Swift and SwiftUI. Play local files, stream from your own server, or bring both together in one library. It uses the Subsonic and OpenSubsonic API, so it works with [Navidrome](https://www.navidrome.org), [Aurral](https://aurral.org), and other servers that follow these standards.
 
 Minidisc does not use accounts or subscriptions, and it does not track you, so your music stays between your device and your server. It gives you the same smooth experience as Apple Music, but it plays the music that you own.
 
@@ -65,6 +65,7 @@ If you want the largest set of functions on Mac and iPhone, use Cassette. If you
 - **ListenBrainz** scrobbles your plays and gets recommendations for you.
 - **AudioMuse-AI** builds weekly mood playlists from the sound of your music.
 - **Lidarr** manages your music collection from the app: add artists, monitor and search for missing albums, pick releases with an interactive search, and follow the download queue with manual import.
+- **Aurral** lets you request artists and albums, follow their status, and create, schedule, or run Flows. It can also connect to a separate Aurral instance using a personal API key.
 - **Animated album artwork** in the player and on the Lock Screen when your server provides a supported animated cover.
 - **Siri and Shortcuts** let you start music from your library and control playback.
 

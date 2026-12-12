@@ -116,7 +116,7 @@ private struct QueueRow: View {
             } label: {
                 Label("Add to Playlist...", systemImage: "music.note.list")
             }
-            .disabled(!isOnline || song.isLocalFile)
+            .disabled(!isOnline || !song.usesSubsonicID)
 
             Divider()
 
@@ -135,7 +135,7 @@ private struct QueueRow: View {
                     systemImage: isFavorite ? "star.slash" : "star"
                 )
             }
-            .disabled(song.isLocalFile)
+            .disabled(!song.usesSubsonicID)
 
             if let onRemove {
                 Divider()

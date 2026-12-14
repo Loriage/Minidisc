@@ -11,6 +11,16 @@
         }
       }
     },
+    "About Last.fm": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À propos de Last.fm"
+          }
+        }
+      }
+    },
     "Account": {
       "localizations": {
         "fr": {
@@ -161,6 +171,16 @@
         }
       }
     },
+    "Last.fm keeps a history of the music you listen to. Minidisc can scrobble your plays and show the current track on your Last.fm profile.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last.fm conserve votre historique d’écoute. Minidisc peut y enregistrer vos écoutes et afficher le morceau en cours sur votre profil Last.fm."
+          }
+        }
+      }
+    },
     "Minidisc retries when you’re online. Turning off scrobbling clears pending plays.": {
       "localizations": {
         "fr": {
@@ -277,6 +297,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Utilisez votre clé API et votre secret partagé. Autorisez Minidisc sur Last.fm, puis revenez ici. Vos identifiants sont enregistrés dans le trousseau."
+          }
+        }
+      }
+    },
+    "Visit Last.fm →": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visiter Last.fm →"
           }
         }
       }

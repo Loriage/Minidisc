@@ -12,6 +12,12 @@ struct LastFMSettingsView: View {
 
     var body: some View {
         Form {
+            IntegrationAboutSection(
+                title: Text("About Last.fm", tableName: "LastFM"),
+                summary: Text("Last.fm keeps a history of the music you listen to. Minidisc can scrobble your plays and show the current track on your Last.fm profile.", tableName: "LastFM"),
+                linkLabel: Text("Visit Last.fm →", tableName: "LastFM"),
+                url: MinidiscURLs.lastFM
+            )
             if service.isLoading {
                 ProgressView()
             } else if service.failedToLoad {
@@ -155,9 +161,11 @@ struct LastFMSettingsView: View {
         } label: {
             HStack {
                 title
-                if busy { ProgressView() }
+                if busy {
+                    Spacer()
+                    ProgressView().controlSize(.small)
+                }
             }
-            .frame(maxWidth: .infinity)
         }
         .disabled(!service.isOnline)
     }

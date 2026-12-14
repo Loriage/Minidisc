@@ -24,6 +24,10 @@ final class LastFMSettingsTests: XCTestCase {
 
         let connect = app.buttons["lastfm.connect"]
         XCTAssertTrue(connect.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["About Last.fm"].exists)
+        let visit = app.buttons["Visit Last.fm →"]
+        XCTAssertTrue(visit.isHittable)
+        XCTAssertLessThan(visit.frame.maxY, app.textFields["lastfm.apiKey"].frame.minY)
         XCTAssertFalse(connect.isEnabled)
         let key = app.textFields["lastfm.apiKey"]
         key.tap()

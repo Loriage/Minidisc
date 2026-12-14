@@ -64,16 +64,6 @@ nonisolated struct LastFMClientTests {
         try await scrobble.scrobble(track, timestamp: 1_760_000_000, session: session)
     }
 
-    @Test func publicReadNeedsOnlyTheAPIKey() async throws {
-        let json = #"{"similartracks":{"track":[]}}"#
-        let api = client(json) { request in
-            #expect(request.httpMethod == "GET")
-            #expect(request.url?.query == "api_key=test-key&artist=A%2BB&format=json&method=track.getSimilar&track=A%20%26%20B")
-        }
-        let data = try await api.get(method: "track.getSimilar", parameters: ["artist": "A+B", "track": "A & B"], apiKey: keys.apiKey)
-        #expect(data == Data(json.utf8))
-    }
-
     @Test func filteredSubmissionIsNotReportedAsAccepted() async throws {
         let api = client(#"{"scrobbles":{"@attr":{"accepted":0,"ignored":1},"scrobble":[{"ignoredMessage":{"code":"3"}}]}}"#)
         await #expect(throws: LastFMError.ignored(3)) {
@@ -92,7 +82,7 @@ nonisolated struct LastFMClientTests {
         }
         let limited = client(#"{"error":29}"#, status: 429)
         await #expect(throws: LastFMError.api(29)) {
-            try await limited.get(method: "track.getSimilar", parameters: [:], apiKey: keys.apiKey)
+            try await limited.requestToken(keys: keys)
         }
     }
 

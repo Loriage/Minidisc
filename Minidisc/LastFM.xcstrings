@@ -41,16 +41,6 @@
         }
       }
     },
-    "Artists for You on Last.fm": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Artistes pour vous sur Last.fm"
-          }
-        }
-      }
-    },
     "Authorization expired. Connect again to start over.": {
       "localizations": {
         "fr": {
@@ -191,32 +181,12 @@
         }
       }
     },
-    "Open on Last.fm": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ouvrir sur Last.fm"
-          }
-        }
-      }
-    },
     "Pending scrobbles": {
       "localizations": {
         "fr": {
           "stringUnit": {
             "state": "translated",
             "value": "Scrobbles en attente"
-          }
-        }
-      }
-    },
-    "Recommendations in Discover": {
-      "localizations": {
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recommandations dans Découvrir"
           }
         }
       }

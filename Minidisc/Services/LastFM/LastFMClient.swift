@@ -43,19 +43,15 @@ nonisolated struct LastFMClient: LastFMServing {
         self.send = send
     }
 
-    func get(method: String, parameters: [String: String], apiKey: String) async throws -> Data {
-        try await request(method, parameters: parameters, apiKey: apiKey) { data, _ in data }
-    }
-
     func requestToken(keys: LastFMKeys) async throws -> String {
-        try await request("auth.getToken", apiKey: keys.apiKey, secret: keys.secret) { _, object in
+        try await request("auth.getToken", keys: keys) { object in
             guard let token = object["token"] as? String, !token.isEmpty else { throw LastFMError.invalidResponse }
             return token
         }
     }
 
     func session(keys: LastFMKeys, token: String) async throws -> LastFMSession {
-        try await request("auth.getSession", parameters: ["token": token], apiKey: keys.apiKey, secret: keys.secret) { _, object in
+        try await request("auth.getSession", parameters: ["token": token], keys: keys) { object in
             guard let session = object["session"] as? Object,
                   let username = session["name"] as? String, !username.isEmpty,
                   let key = session["key"] as? String, !key.isEmpty else { throw LastFMError.invalidResponse }
@@ -77,7 +73,7 @@ nonisolated struct LastFMClient: LastFMServing {
         if track.duration > 0 { fields["duration"] = String(track.duration) }
         if let timestamp { fields["timestamp"] = String(timestamp) }
         let method = timestamp == nil ? "track.updateNowPlaying" : "track.scrobble"
-        try await request(method, parameters: fields, apiKey: session.keys.apiKey, secret: session.keys.secret, post: true) { _, json in
+        try await request(method, parameters: fields, keys: session.keys, post: true) { json in
             let result: Object?
             if timestamp == nil {
                 result = json["nowplaying"] as? Object
@@ -99,17 +95,15 @@ nonisolated struct LastFMClient: LastFMServing {
     }
 
     private func request<Value: Sendable>(
-        _ method: String, parameters: [String: String] = [:], apiKey: String, secret: String? = nil,
-        post: Bool = false, parse: (Data, Object) throws -> Value
+        _ method: String, parameters: [String: String] = [:], keys: LastFMKeys,
+        post: Bool = false, parse: (Object) throws -> Value
     ) async throws -> Value {
         var fields = parameters
         fields["method"] = method
-        fields["api_key"] = apiKey
-        if let secret {
-            // Last.fm signs the unescaped UTF-8 pairs, before adding api_sig and format.
-            let input = fields.sorted { $0.key < $1.key }.map { $0.key + $0.value }.joined() + secret
-            fields["api_sig"] = Insecure.MD5.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
-        }
+        fields["api_key"] = keys.apiKey
+        // Last.fm signs the unescaped UTF-8 pairs, before adding api_sig and format.
+        let input = fields.sorted { $0.key < $1.key }.map { $0.key + $0.value }.joined() + keys.secret
+        fields["api_sig"] = Insecure.MD5.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
         fields["format"] = "json"
         let encoded = fields.sorted { $0.key < $1.key }.map {
             Self.escape($0.key) + "=" + Self.escape($0.value)
@@ -130,7 +124,7 @@ nonisolated struct LastFMClient: LastFMServing {
         if let error = json?["error"], let code = Self.integer(error) { throw LastFMError.api(code) }
         guard (200..<300).contains(http.statusCode) else { throw LastFMError.http(http.statusCode) }
         guard let json, json["error"] == nil else { throw LastFMError.invalidResponse }
-        return try parse(data, json)
+        return try parse(json)
     }
 
     private static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")

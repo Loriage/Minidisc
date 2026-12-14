@@ -15,17 +15,6 @@ struct DiscoverView: View {
     @State private var isListenBrainzConnected: Bool = false
     @State private var availableMoods: [MoodPlaylist] = []
     @State private var moodReloadID = 0
-    @State private var lastFM = LastFMRecommendations()
-
-    private var lastFMScope: LastFMRecommendations.Scope? {
-        guard let container, container.serverState.isOnline,
-              let account = container.lastFMService.recommendationsAccount else { return nil }
-        return .init(account: account, serverID: container.serverState.activeServer?.id)
-    }
-
-    private func loadLastFMRecommendations() async {
-        await lastFM.load(for: lastFMScope, index: container?.libraryIndexStore)
-    }
 
     private var isOnline: Bool { container?.serverState.activeServer != nil && container?.serverState.isOnline == true }
     private var visibleMoods: [MoodPlaylist] {
@@ -43,9 +32,6 @@ struct DiscoverView: View {
                     if isOnline {
                         freshReleasesSection(vm: vm)
                         stationsSection(vm)
-                    }
-                    if let scope = lastFMScope {
-                        LastFMRecommendationsSection(recommendations: lastFM, scope: scope)
                     }
                     if isOnline || container?.offlineLibrary.snapshot.songs.isEmpty == false || container?.localMusic.catalog.availableSongIDs.isEmpty == false {
                         SmartShuffleCard(coverIDs: shuffleCoverIDs(vm), isStarting: isStartingShuffle) {
@@ -67,7 +53,6 @@ struct DiscoverView: View {
         .navigationTitle("Discover")
         .toolbarTitleDisplayMode(.inlineLarge)
         .minidiscContentWidth()
-        .task(id: lastFMScope) { await loadLastFMRecommendations() }
         .task(id: container?.serverState.accessSnapshot) {
             guard let container else { return }
             let serverID = container.serverState.activeServer?.id
@@ -87,7 +72,6 @@ struct DiscoverView: View {
         .refreshable {
             await refreshDiscover(forceRefresh: true)
             await container?.localMusic.refresh()
-            await loadLastFMRecommendations()
         }
         .onReceive(NotificationCenter.default.publisher(for: .minidiscMoodPlaylistsChanged)) { _ in
             moodReloadID += 1

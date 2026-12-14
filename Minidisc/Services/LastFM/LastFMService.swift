@@ -20,7 +20,6 @@ final class LastFMService {
         let accountID: UUID
         var scrobbling = false
         var nowPlaying = false
-        var recommendations = true
         var requiresReauthorization = false
         var pending: [Listen] = []
     }
@@ -71,16 +70,6 @@ final class LastFMService {
     var nowPlayingEnabled: Bool {
         get { preferences?.nowPlaying == true }
         set { preferences?.nowPlaying = newValue }
-    }
-
-    var recommendationsEnabled: Bool {
-        get { preferences?.recommendations == true }
-        set { preferences?.recommendations = newValue }
-    }
-
-    var recommendationsAccount: LastFMDiscoveryAccount? {
-        guard recommendationsEnabled, !requiresReauthorization, let session = account?.session else { return nil }
-        return LastFMDiscoveryAccount(username: session.username, apiKey: session.keys.apiKey)
     }
 
     func loadPersistedState() async {

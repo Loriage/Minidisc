@@ -11,11 +11,6 @@ nonisolated struct LastFMSession: Codable, Equatable, Sendable {
     let sessionKey: String
 }
 
-nonisolated struct LastFMDiscoveryAccount: Hashable, Sendable {
-    let username: String
-    let apiKey: String
-}
-
 nonisolated struct LastFMAuthorization: Sendable {
     let keys: LastFMKeys
     let token: String

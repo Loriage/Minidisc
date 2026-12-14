@@ -55,11 +55,6 @@ struct LastFMSettingsView: View {
                     }
                 }
             }
-            Section {
-                Link(destination: URL(string: "https://www.last.fm/")!) {
-                    Text(verbatim: "Powered by AudioScrobbler")
-                }
-            }
         }
         .formStyle(.grouped)
         .disabled(busy)
@@ -131,9 +126,6 @@ struct LastFMSettingsView: View {
             }
             Toggle(isOn: $service.nowPlayingEnabled) {
                 Text("Share Now Playing", tableName: "LastFM")
-            }
-            Toggle(isOn: $service.recommendationsEnabled) {
-                Text("Recommendations in Discover", tableName: "LastFM")
             }
         } footer: {
             Text("Scrobbling adds your plays to Last.fm. Leave it off if your music server already scrobbles there. Now Playing shares the current track while you listen.", tableName: "LastFM")

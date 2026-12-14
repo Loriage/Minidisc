@@ -83,7 +83,6 @@ final class LastFMServiceTests {
         let auth = try await service.beginAuthorization(keys: keys)
         await #expect(throws: MinidiscError.self) { try await service.finishAuthorization(auth) }
         #expect(service.username == nil)
-        #expect(service.recommendationsAccount == nil)
         #expect(!service.scrobblingEnabled)
     }
 
@@ -91,18 +90,14 @@ final class LastFMServiceTests {
         let service = try await connect()
         #expect(!service.scrobblingEnabled)
         #expect(!service.nowPlayingEnabled)
-        #expect(service.recommendationsEnabled)
-        #expect(service.recommendationsAccount == LastFMDiscoveryAccount(username: client.username, apiKey: keys.apiKey))
         await listen(service, to: song())
         #expect(client.nowPlayingTracks.isEmpty)
         #expect(client.attempts.isEmpty)
 
         service.nowPlayingEnabled = true
-        service.recommendationsEnabled = false
         await listen(service, to: song())
         #expect(client.nowPlayingTracks.count == 1)
         #expect(client.attempts.isEmpty)
-        #expect(service.recommendationsAccount == nil)
 
         service.nowPlayingEnabled = false
         service.scrobblingEnabled = true
@@ -110,7 +105,6 @@ final class LastFMServiceTests {
         #expect(restored.username == client.username)
         #expect(restored.scrobblingEnabled)
         #expect(!restored.nowPlayingEnabled)
-        #expect(!restored.recommendationsEnabled)
         await listen(restored, to: song())
         #expect(client.nowPlayingTracks.count == 1)
         #expect(client.attempts == [Int(started.timeIntervalSince1970)])
@@ -172,13 +166,34 @@ final class LastFMServiceTests {
         #expect(relaunched.pendingCount == 0)
     }
 
+    @Test func legacyPreferencesKeepPlaybackSettingsAndPendingListens() async throws {
+        let service = try await connect()
+        service.scrobblingEnabled = true
+        server.isOnline = false
+        await listen(service, to: song())
+
+        let key = "lastfm.preferences"
+        let saved = try #require(defaults.data(forKey: key))
+        var previous = try #require(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        previous["recommendations"] = true
+        defaults.set(try JSONSerialization.data(withJSONObject: previous), forKey: key)
+
+        let restored = await restore()
+        #expect(restored.username == client.username)
+        #expect(restored.scrobblingEnabled)
+        #expect(!restored.nowPlayingEnabled)
+        #expect(restored.pendingCount == 1)
+        let updated = try #require(defaults.data(forKey: key))
+        let current = try #require(JSONSerialization.jsonObject(with: updated) as? [String: Any])
+        #expect(current["recommendations"] == nil)
+    }
+
     @Test func invalidSessionRequiresReauthorizationBeforeRetry() async throws {
         let service = try await connect()
         service.scrobblingEnabled = true
         client.scrobbleError = .api(9)
         await listen(service, to: song())
         #expect(service.requiresReauthorization)
-        #expect(service.recommendationsAccount == nil)
         #expect(service.pendingCount == 1)
         client.scrobbleError = nil
         await service.flushOfflineQueue()
@@ -228,7 +243,6 @@ final class LastFMServiceTests {
         let restored = await restore()
         if change == .disconnect {
             #expect(restored.username == nil)
-            #expect(restored.recommendationsAccount == nil)
         } else {
             #expect(restored.username == client.username)
         }

@@ -11,7 +11,12 @@ struct ListenBrainzSettingsView: View {
         Group {
             if let vm = viewModel {
                 Form {
-                    aboutSection()
+                    IntegrationAboutSection(
+                        title: Text("About ListenBrainz"),
+                        summary: Text("ListenBrainz is an open-source music scrobbling and recommendation service by the MetaBrainz Foundation. Minidisc can submit your listening history and surface personalized fresh releases and similar artists."),
+                        linkLabel: Text("Visit ListenBrainz →"),
+                        url: MinidiscURLs.listenBrainz
+                    )
                     connectionSection(vm: vm)
                     scrobblingToggleSection(vm: vm)
                     scrobblingConfigSection(vm: vm)
@@ -30,22 +35,6 @@ struct ListenBrainzSettingsView: View {
             }
             await viewModel?.refreshSnapshot()
             await viewModel?.refreshScrobblingSnapshot()
-        }
-    }
-
-    private func aboutSection() -> some View {
-        Section {
-            Text("ListenBrainz is an open-source music scrobbling and recommendation service by the MetaBrainz Foundation. Minidisc can submit your listening history and surface personalized fresh releases and similar artists.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            Button("Visit ListenBrainz →") {
-                ExternalLinkOpener.open(MinidiscURLs.listenBrainz)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Color.accentColor)
-            .font(.footnote)
-        } header: {
-            Text("About ListenBrainz")
         }
     }
 

@@ -24,6 +24,8 @@ nonisolated struct DisplayableSong: Identifiable, Hashable, Sendable, Codable {
     /// OpenSubsonic: used as fallback when the selected mode's gain is absent.
     let replayGainFallbackGain: Double?
     var localFile: LocalFileReference? = nil
+    /// Older local imports don't record whether the title came from file tags.
+    var hasEmbeddedTitle: Bool? = nil
 
     var aurralFile: AurralFileReference?
 

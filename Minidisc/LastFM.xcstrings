@@ -1,0 +1,326 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "API key": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clé API"
+          }
+        }
+      }
+    },
+    "About Last.fm": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À propos de Last.fm"
+          }
+        }
+      }
+    },
+    "Account": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compte"
+          }
+        }
+      }
+    },
+    "Approve access on Last.fm first, then try again.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez d’abord l’accès sur Last.fm, puis réessayez."
+          }
+        }
+      }
+    },
+    "Approve access on Last.fm, then finish connecting here.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez l’accès sur Last.fm, puis terminez la connexion ici."
+          }
+        }
+      }
+    },
+    "Authorization expired. Connect again to start over.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’autorisation a expiré. Relancez la connexion."
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Annuler"
+          }
+        }
+      }
+    },
+    "Check your Last.fm API key and shared secret.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez votre clé API Last.fm et votre secret partagé."
+          }
+        }
+      }
+    },
+    "Connect to Last.fm": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se connecter à Last.fm"
+          }
+        }
+      }
+    },
+    "Couldn’t reach Last.fm. Try again later.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de joindre Last.fm. Réessayez plus tard."
+          }
+        }
+      }
+    },
+    "Couldn’t read your Last.fm account from Keychain.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de lire votre compte Last.fm dans le trousseau."
+          }
+        }
+      }
+    },
+    "Couldn’t update your Last.fm account in Keychain.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de mettre à jour votre compte Last.fm dans le trousseau."
+          }
+        }
+      }
+    },
+    "Disconnect Last.fm": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déconnecter Last.fm"
+          }
+        }
+      }
+    },
+    "Disconnect Last.fm?": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déconnecter Last.fm ?"
+          }
+        }
+      }
+    },
+    "Disconnect": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déconnecter"
+          }
+        }
+      }
+    },
+    "Finish connecting": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminer la connexion"
+          }
+        }
+      }
+    },
+    "Get a Last.fm API key": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obtenir une clé API Last.fm"
+          }
+        }
+      }
+    },
+    "Last.fm keeps a history of the music you listen to. Minidisc can scrobble your plays and show the current track on your Last.fm profile.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last.fm conserve votre historique d’écoute. Minidisc peut y enregistrer vos écoutes et afficher le morceau en cours sur votre profil Last.fm."
+          }
+        }
+      }
+    },
+    "Minidisc retries when you’re online. Turning off scrobbling clears pending plays.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minidisc réessaie dès que vous êtes en ligne. Désactiver le scrobbling efface les écoutes en attente."
+          }
+        }
+      }
+    },
+    "Open Last.fm again": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rouvrir Last.fm"
+          }
+        }
+      }
+    },
+    "Pending scrobbles": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scrobbles en attente"
+          }
+        }
+      }
+    },
+    "Reconnect to Last.fm": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se reconnecter à Last.fm"
+          }
+        }
+      }
+    },
+    "Scrobble tracks": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scrobbler les morceaux"
+          }
+        }
+      }
+    },
+    "Scrobbling adds your plays to Last.fm. Leave it off if your music server already scrobbles there. Now Playing shares the current track while you listen.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le scrobbling ajoute vos écoutes à Last.fm. Laissez cette option désactivée si votre serveur s’en charge déjà. Le partage du titre en cours affiche le morceau que vous écoutez en temps réel."
+          }
+        }
+      }
+    },
+    "Share Now Playing": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partager le titre en cours"
+          }
+        }
+      }
+    },
+    "Shared secret": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Secret partagé"
+          }
+        }
+      }
+    },
+    "Sync now": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synchroniser maintenant"
+          }
+        }
+      }
+    },
+    "This removes your credentials and any unsent scrobbles from this device.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vos identifiants et les scrobbles en attente seront supprimés de cet appareil."
+          }
+        }
+      }
+    },
+    "Try again": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réessayer"
+          }
+        }
+      }
+    },
+    "Use your own API key and shared secret. Authorize Minidisc on Last.fm, then return here. Your credentials are saved in Keychain.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisez votre clé API et votre secret partagé. Autorisez Minidisc sur Last.fm, puis revenez ici. Vos identifiants sont enregistrés dans le trousseau."
+          }
+        }
+      }
+    },
+    "Visit Last.fm →": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visiter Last.fm →"
+          }
+        }
+      }
+    },
+    "Your session is no longer valid. Reconnect to resume syncing.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre session a expiré. Reconnectez-vous pour reprendre la synchronisation."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

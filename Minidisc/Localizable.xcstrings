@@ -3966,6 +3966,58 @@
         }
       }
     },
+    "About AudioMuse" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Über AudioMuse"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Σχετικά με το AudioMuse"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acerca de AudioMuse"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À propos d’AudioMuse"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Informazioni su AudioMuse"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AudioMuseについて"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关于 AudioMuse"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關於 AudioMuse"
+          }
+        }
+      }
+    },
     "About ListenBrainz" : {
       "localizations" : {
         "de" : {
@@ -7104,54 +7156,54 @@
         }
       }
     },
-    "AudioMuse-AI analyses how your music actually sounds, which lets Minidisc build a playlist for a mood rather than for a tag." : {
+    "AudioMuse-AI analyzes the sound of your music to help Minidisc build mood playlists. Without it, Minidisc uses your library’s genre, tempo and mood tags." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AudioMuse-AI analysiert, wie deine Musik tatsächlich klingt. So kann Minidisc eine Playlist für eine Stimmung erstellen statt für ein Tag."
+            "value" : "AudioMuse-AI analysiert den Klang deiner Musik, damit Minidisc Playlists für verschiedene Stimmungen erstellen kann. Ohne AudioMuse nutzt Minidisc die Tags für Genre, Tempo und Stimmung aus deiner Bibliothek."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Το AudioMuse-AI αναλύει πώς ακούγεται πραγματικά η μουσική σου, ώστε το Minidisc να φτιάχνει λίστα για μια διάθεση αντί για μια ετικέτα."
+            "value" : "Το AudioMuse-AI αναλύει τον ήχο της μουσικής σου για να δημιουργεί το Minidisc λίστες ανά διάθεση. Χωρίς αυτό, το Minidisc χρησιμοποιεί τις ετικέτες είδους, ρυθμού και διάθεσης της βιβλιοθήκης σου."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AudioMuse-AI analiza cómo suena realmente tu música, lo que permite a Minidisc crear una lista para un estado de ánimo en vez de para una etiqueta."
+            "value" : "AudioMuse-AI analiza cómo suena tu música para que Minidisc pueda crear listas según tu estado de ánimo. Sin AudioMuse, Minidisc usa las etiquetas de género, tempo y ánimo de tu biblioteca."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AudioMuse-AI analyse la sonorité réelle de ta musique, ce qui permet à Minidisc de construire une playlist pour une ambiance plutôt que pour un tag."
+            "value" : "AudioMuse-AI analyse le son des morceaux pour aider Minidisc à créer des playlists d’ambiance. Sans AudioMuse, Minidisc utilise les tags de genre, de tempo et d’humeur de la bibliothèque."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AudioMuse-AI analizza come suona davvero la tua musica, così Minidisc può creare una playlist per un'atmosfera anziché per un tag."
+            "value" : "AudioMuse-AI analizza il suono della tua musica per aiutare Minidisc a creare playlist in base all’umore. Senza AudioMuse, Minidisc usa i tag di genere, tempo e umore della tua libreria."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AudioMuse-AIは楽曲の実際の響きを解析します。タグではなくムードでプレイリストを作れるようになります。"
+            "value" : "AudioMuse-AIが音楽の響きを分析し、Minidiscがムードに合ったプレイリストを作成します。AudioMuseを使わない場合、Minidiscはライブラリのジャンル、テンポ、ムードのタグを使います。"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AudioMuse-AI 分析音乐的实际听感，让 Minidisc 能按心情而非标签生成播放列表。"
+            "value" : "AudioMuse-AI 分析音乐的声音特征，帮助 Minidisc 创建符合心情的播放列表。未使用 AudioMuse 时，Minidisc 会使用音乐库中的流派、速度和心情标签。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AudioMuse-AI 分析音樂的實際聽感，讓 Minidisc 能依心情而非標籤產生播放列表。"
+            "value" : "AudioMuse-AI 分析音樂的聲音特徵，協助 Minidisc 建立符合心情的播放列表。未使用 AudioMuse 時，Minidisc 會使用音樂庫中的曲風、速度和心情標籤。"
           }
         }
       }
@@ -44610,58 +44662,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "離線時，App 僅顯示此裝置上可用的內容。"
-          }
-        }
-      }
-    },
-    "Without it, mood playlists still work, built from your library's genre, BPM and mood tags. The match is rougher." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auch ohne funktionieren Stimmungs-Playlists, aufgebaut aus Genre-, BPM- und Stimmungs-Tags deiner Bibliothek. Die Zuordnung ist gröber."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Και χωρίς αυτό οι λίστες διάθεσης λειτουργούν, φτιαγμένες από τις ετικέτες είδους, BPM και διάθεσης της βιβλιοθήκης σου. Η αντιστοίχιση είναι πιο πρόχειρη."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sin él, las listas por estado de ánimo siguen funcionando, creadas a partir de las etiquetas de género, BPM y ánimo de tu biblioteca. La coincidencia es más basta."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sans lui, les playlists d'ambiance fonctionnent quand même, construites à partir des tags de genre, de BPM et d'humeur de ta bibliothèque. La correspondance est plus grossière."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anche senza, le playlist per atmosfera funzionano, costruite dai tag di genere, BPM e mood della tua libreria. La corrispondenza è più grossolana."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "なくてもムードのプレイリストは機能します。ライブラリのジャンル・BPM・ムードのタグから作られ、マッチングは粗くなります。"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有它，心情播放列表照样可用，改由音乐库的流派、BPM 和心情标签生成，匹配会更粗糙。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "沒有它，心情播放列表照樣可用，改由音樂庫的曲風、BPM 與心情標籤產生，比對會更粗略。"
           }
         }
       }

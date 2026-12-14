@@ -11,4 +11,6 @@ enum MinidiscURLs {
     static let navidrome = URL(string: "https://www.navidrome.org")!
     static let openSubsonic = URL(string: "https://opensubsonic.netlify.app")!
     static let listenBrainz = URL(string: "https://listenbrainz.org")!
+    static let lastFM = URL(string: "https://www.last.fm")!
+    static let audioMuse = URL(string: "https://github.com/NeptuneHub/AudioMuse-AI")!
 }

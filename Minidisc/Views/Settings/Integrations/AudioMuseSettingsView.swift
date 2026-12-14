@@ -25,7 +25,12 @@ struct AudioMuseSettingsView: View {
 
     var body: some View {
         Form {
-            aboutSection
+            IntegrationAboutSection(
+                title: Text("About AudioMuse"),
+                summary: Text("AudioMuse-AI analyzes the sound of your music to help Minidisc build mood playlists. Without it, Minidisc uses your library’s genre, tempo and mood tags."),
+                linkLabel: Text("Learn about AudioMuse-AI →"),
+                url: MinidiscURLs.audioMuse
+            )
             if activeServer == nil {
                 Section { Text("No server configured.").foregroundStyle(.secondary) }
             } else {
@@ -41,19 +46,6 @@ struct AudioMuseSettingsView: View {
             urlInput = activeServer?.audioMuseURL ?? ""
             tokenInput = (try? await container?.serverService.activeConnection())??.credentials.audioMuseToken ?? ""
             await loadLastRefresh()
-        }
-    }
-
-    private var aboutSection: some View {
-        Section {
-            Text("AudioMuse-AI analyses how your music actually sounds, which lets Minidisc build a playlist for a mood rather than for a tag.")
-                .font(.minidiscCaption)
-                .foregroundStyle(.secondary)
-            Text("Without it, mood playlists still work, built from your library's genre, BPM and mood tags. The match is rougher.")
-                .font(.minidiscCaption)
-                .foregroundStyle(.secondary)
-            Link("Learn about AudioMuse-AI →", destination: URL(string: "https://github.com/NeptuneHub/AudioMuse-AI")!)
-                .font(.minidiscCaption)
         }
     }
 

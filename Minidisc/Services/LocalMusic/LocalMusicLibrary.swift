@@ -249,7 +249,8 @@ actor LocalMusicStore {
             guard let item = metadata.first(where: { $0.commonKey == key }) else { return nil }
             return try? await item.load(.stringValue)
         }
-        let title = await value(.commonKeyTitle) ?? url.deletingPathExtension().lastPathComponent
+        let embeddedTitle = await value(.commonKeyTitle)
+        let title = embeddedTitle ?? url.deletingPathExtension().lastPathComponent
         let artist = await value(.commonKeyArtist)
         let album = await value(.commonKeyAlbumName)
         let duration = (try? await asset.load(.duration).seconds) ?? 0
@@ -281,7 +282,8 @@ actor LocalMusicStore {
                                    discNumber: discNumber, trackNumber: trackNumber, isDownloaded: false, coverArtId: coverID,
                                    audioFormat: url.pathExtension.uppercased(), replayGainTrackGain: nil,
                                    replayGainTrackPeak: nil, replayGainAlbumGain: nil, replayGainAlbumPeak: nil,
-                                   replayGainBaseGain: nil, replayGainFallbackGain: nil, localFile: reference)
+                                   replayGainBaseGain: nil, replayGainFallbackGain: nil, localFile: reference,
+                                   hasEmbeddedTitle: embeddedTitle != nil)
         return LocalMusicTrack(song: song, modified: previous.modified, size: previous.size, isAvailable: true)
     }
 

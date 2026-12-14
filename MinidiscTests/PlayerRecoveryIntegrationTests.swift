@@ -216,6 +216,8 @@ private struct RecoveryHarness {
     let defaults = UserDefaults(suiteName: "playback-recovery.\(UUID())")!
     let replayGainSettings: ReplayGainSettings
     let crossfadeSettings: CrossfadeSettings
+    let lastFMClient = LastFMServiceClientStub()
+    let lastFMService: LastFMService
 
     init(
         startupGrace: Duration = .milliseconds(600),
@@ -235,6 +237,8 @@ private struct RecoveryHarness {
         ))
         if !configureServer { server.state.activeServer = nil }
         let toast = ToastService()
+        lastFMService = LastFMService(client: lastFMClient, keychain: MockKeychain(),
+                                      defaults: defaults, serverState: server.state)
         let download = DownloadService(serverService: server, modelContainer: container, toastService: toast)
         let cacheSettings = CacheSettings(defaults: defaults)
         cacheSettings.cacheFormat = .flacOriginal // The stub server cannot create background cache URLs.
@@ -267,6 +271,7 @@ private struct RecoveryHarness {
                 keychain: MockKeychain(), userDefaults: UserDefaults(suiteName: "playback-recovery-lb.\(UUID())")!,
                 queueFileURL: FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).json")
             ),
+            lastFMService: lastFMService,
             playbackDiagnostics: diagnostics,
             engine: engineOverride ?? engine,
             networkRecoveryTiming: .init(
@@ -312,6 +317,26 @@ private struct RecoveryHarness {
 @Suite("Playback continuity during buffering", .serialized)
 @MainActor
 struct PlaybackContinuityIntegrationTests {
+    @Test func lastFMReportsTheCurrentSongOnceAudioAdvances() async throws {
+        let h = try RecoveryHarness()
+        let auth = try await h.lastFMService.beginAuthorization(keys: .init(apiKey: "test", secret: "test"))
+        try await h.lastFMService.finishAuthorization(auth)
+        h.lastFMService.nowPlayingEnabled = true
+        h.lastFMService.scrobblingEnabled = true
+        let song = try JSONDecoder().decode(Song.self, from: Data(
+            #"{"id":"a","title":"Machu Picchu","artist":"The Strokes","isDir":false,"duration":120}"#.utf8
+        ))
+        try await h.player.play(tracks: [DisplayableSong(from: song)], startIndex: 0)
+        try await h.waitUntil { h.report.contains("engine state=buffering") }
+        #expect(h.lastFMClient.nowPlayingTracks.isEmpty)
+        h.engine.startAdvancing()
+        await h.player.handleEngineState(.playing, playbackToken: h.engine.token)
+        try await h.waitUntil { !h.lastFMClient.nowPlayingTracks.isEmpty }
+        await h.player.stop()
+        #expect(h.lastFMClient.nowPlayingTracks.map(\.title) == ["Machu Picchu"])
+        #expect(h.lastFMClient.attempts.isEmpty)
+    }
+
     @Test(arguments: [false, true])
     func bufferingWhileAudioAdvancesDoesNotRebuildAndStillDetectsALaterStall(cached: Bool) async throws {
         let h = try RecoveryHarness(startupGrace: .milliseconds(400), stallGrace: .milliseconds(250))

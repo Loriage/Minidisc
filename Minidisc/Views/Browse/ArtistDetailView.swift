@@ -880,7 +880,6 @@ struct OutOfLibraryArtistSheet: View {
     let providers: [ExternalReleaseProvider]
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.appContainer) private var container
 
     var body: some View {
         NavigationStack {
@@ -903,7 +902,8 @@ struct OutOfLibraryArtistSheet: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    externalLinksSection
+                    RecommendationLinks(target: .artist(artist), providers: providers)
+                        .padding(.horizontal, MinidiscSpacing.l)
                 }
                 .padding(MinidiscSpacing.l)
             }
@@ -916,97 +916,5 @@ struct OutOfLibraryArtistSheet: View {
             }
         }
         .toastOverlay(reservesMiniPlayerSpace: false)
-    }
-
-    @ViewBuilder
-    private var externalLinksSection: some View {
-        VStack(spacing: MinidiscSpacing.s) {
-            if !providers.isEmpty {
-                ForEach(providers) { provider in
-                    if let url = provider.buildURL(artistName: artist.name, albumTitle: "") {
-                        externalLinkButton(title: "View on \(provider.name)", url: url, secondary: false)
-                    }
-                }
-            }
-
-            if container?.lidarrSettings.isConnected == true {
-                lidarrButton
-            }
-
-            if container?.serverState.isOnline == true,
-               let client = container?.aurralSettings.client(for: container?.serverState.activeConnectionVersion) {
-                NavigationLink {
-                    AurralArtistShortcut(name: artist.name, mbid: artist.mbid, client: client).id(ObjectIdentifier(client))
-                } label: {
-                    HStack {
-                        Text("Manage in Aurral", tableName: "Aurral")
-                        Spacer()
-                        Image(systemName: "waveform.path")
-                    }
-                    .font(.minidiscCellTitle).padding(MinidiscSpacing.m)
-                    .background(Color.minidiscAccent.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: MinidiscCornerRadius.standard))
-                    .foregroundStyle(Color.minidiscAccent)
-                }.buttonStyle(.plain)
-            }
-
-            if let mbid = artist.mbid {
-                if let lbURL = URL(string: "https://listenbrainz.org/artist/\(mbid)/") {
-                    externalLinkButton(
-                        title: "View on ListenBrainz",
-                        url: lbURL,
-                        secondary: !providers.isEmpty
-                    )
-                }
-                if let mbURL = URL(string: "https://musicbrainz.org/artist/\(mbid)") {
-                    externalLinkButton(
-                        title: "View on MusicBrainz",
-                        url: mbURL,
-                        secondary: !providers.isEmpty
-                    )
-                }
-            }
-        }
-        .padding(.horizontal, MinidiscSpacing.l)
-    }
-
-    private func externalLinkButton(title: LocalizedStringKey, url: URL, secondary: Bool) -> some View {
-        Button {
-            ExternalLinkOpener.open(url)
-        } label: {
-            HStack {
-                Text(title)
-                Spacer(minLength: 0)
-                Image(systemName: "arrow.up.right")
-            }
-            .font(.minidiscCellTitle)
-            .padding(MinidiscSpacing.m)
-            .frame(maxWidth: .infinity)
-            .background(secondary
-                ? Color.secondary.opacity(0.08)
-                : Color.minidiscAccent.opacity(0.1))
-            .clipShape(RoundedRectangle(cornerRadius: MinidiscCornerRadius.standard, style: .continuous))
-            .foregroundStyle(secondary ? Color.secondary : Color.minidiscAccent)
-        }
-        .buttonStyle(.plain)
-    }
-    private var lidarrButton: some View {
-        NavigationLink {
-            LidarrArtistShortcutView(artist: artist)
-        } label: {
-            HStack {
-                Text("Add to Lidarr")
-                Spacer(minLength: 0)
-                Image(systemName: "plus")
-            }
-            .font(.minidiscCellTitle)
-            .padding(MinidiscSpacing.m)
-            .frame(maxWidth: .infinity)
-            .background(Color.minidiscAccent.opacity(0.1))
-            .clipShape(RoundedRectangle(cornerRadius: MinidiscCornerRadius.standard, style: .continuous))
-            .foregroundStyle(Color.minidiscAccent)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("artist.add-to-lidarr")
     }
 }

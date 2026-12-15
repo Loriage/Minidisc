@@ -21,6 +21,11 @@ private nonisolated struct LidarrArtistLite: Decodable {
     let id: Int
 }
 
+private nonisolated struct LidarrAlbumCredit: Decodable {
+    let foreignAlbumId: String?
+    let artist: LidarrArtistLookup?
+}
+
 actor LidarrClient {
     private let baseURL: URL
     private let apiKey: String
@@ -81,6 +86,14 @@ actor LidarrClient {
 
     func albums(artistId: Int) async throws -> [LidarrAlbum] {
         try await get(path: "/api/v1/album", query: [URLQueryItem(name: "artistId", value: String(artistId))])
+    }
+
+    func albumArtist(releaseGroupID: UUID) async throws -> LidarrArtistLookup? {
+        let albums: [LidarrAlbumCredit] = try await get(path: "/api/v1/album/lookup", query: [
+            URLQueryItem(name: "term", value: "lidarr:\(releaseGroupID.uuidString.lowercased())")
+        ])
+        let matches = albums.filter { $0.foreignAlbumId.flatMap(UUID.init(uuidString:)) == releaseGroupID }
+        return matches.count == 1 ? matches.first?.artist : nil
     }
 
     func tracks(albumId: Int) async throws -> [LidarrTrack] {

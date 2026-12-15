@@ -101,6 +101,7 @@ private let singleReleaseJSON = Data("""
     "releases": [
       {
         "artist_credit_name": "Test Artist",
+        "artist_mbids": ["66666666-7777-8888-9999-aaaaaaaaaaaa", " 66666666-7777-8888-9999-AAAAAAAAAAAA "],
         "release_name": "Test Album",
         "release_date": "2026-06-01",
         "release_group_mbid": "rrrrrrrr-gggg-mmmm-bbbb-iiiiiiiiiiii",
@@ -239,6 +240,7 @@ struct LBProviderHappyPathTests {
         #expect(results.count == 1)
         #expect(results[0].title == "Test Album")
         #expect(results[0].artistName == "Test Artist")
+        #expect(results[0].artistMBIDs == [UUID(uuidString: "66666666-7777-8888-9999-aaaaaaaaaaaa")!])
         #expect(results[0].inLibrary == false)
         #expect(results[0].id == "rrrrrrrr-gggg-mmmm-bbbb-iiiiiiiiiiii")
         let expectedURL = URL(string: "https://coverartarchive.org/release/cccccccc-aaaa-bbbb-cccc-aaaaaaaaaaaa/111222333-250.jpg")

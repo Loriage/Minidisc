@@ -4,10 +4,17 @@ struct LidarrAddArtistSheet: View {
     let artist: LidarrArtistLookup
     let client: LidarrClient
     let onAdded: () -> Void
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             LidarrAddArtistForm(artist: artist, client: client, onAdded: onAdded)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark") { dismiss() }
+                            .tint(.primary)
+                    }
+                }
         }
     }
 }
@@ -109,10 +116,6 @@ struct LidarrAddArtistForm: View {
             .navigationTitle("Add Artist")
             .navigationBarTitleDisplayModeInline()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
-                        .tint(.primary)
-                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
                         Task { await add() }

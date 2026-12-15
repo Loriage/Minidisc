@@ -71,12 +71,14 @@ struct ListenBrainzClientFreshReleasesTests {
 
         #expect(releases.count == 2)
         #expect(releases[0].artistCreditName == "Fixture Artist One")
+        #expect(releases[0].artistMbids == ["66666666-7777-8888-9999-aaaaaaaaaaaa"])
         #expect(releases[0].releaseName == "Fixture Album One")
         #expect(releases[0].releaseDate == "2026-03-15")
         #expect(releases[0].releaseGroupMbid == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
         #expect(releases[0].caaId == 987654321)
         #expect(releases[0].caaReleaseMbid == "ffffffff-0000-1111-2222-333333333333")
         #expect(releases[1].artistCreditName == "Fixture Artist Two")
+        #expect(releases[1].artistMbids == nil)
         #expect(releases[1].caaId == nil)
         #expect(releases[1].caaReleaseMbid == nil)
     }

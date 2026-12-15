@@ -21,6 +21,7 @@ nonisolated struct LBFreshReleasesPayload: Decodable, Sendable {
 /// so a malformed release_date string on one entry does not fail the entire response.
 nonisolated struct LBFreshReleaseDTO: Decodable, Sendable {
     let artistCreditName: String
+    let artistMbids: [String]?
     let releaseName: String
     /// Raw "YYYY-MM-DD" string. `nil` when absent in the response.
     let releaseDate: String?
@@ -32,6 +33,7 @@ nonisolated struct LBFreshReleaseDTO: Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case artistCreditName = "artist_credit_name"
+        case artistMbids      = "artist_mbids"
         case releaseName      = "release_name"
         case releaseDate      = "release_date"
         case releaseGroupMbid = "release_group_mbid"

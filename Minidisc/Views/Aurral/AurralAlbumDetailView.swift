@@ -1,5 +1,31 @@
 import SwiftUI
 
+struct AurralAlbumShortcut: View {
+    let source: AurralAlbumSource
+    let client: AurralClient
+    @State private var user: AurralUser?
+    @State private var error: String?
+
+    var body: some View {
+        if let user {
+            AurralAlbumDetailView(source: source, client: client, canRequest: user.canRequestAlbums)
+        } else if let error {
+            EmptyStateView(systemImage: "exclamationmark.triangle", title: LocalizedStringKey(error),
+                           action: .init(label: "Retry") { self.error = nil })
+        } else {
+            LoadingStateView().task {
+                do {
+                    let account = try await client.user()
+                    try Task.checkCancellation()
+                    user = account
+                } catch {
+                    if !Task.isCancelled { self.error = error.localizedDescription }
+                }
+            }
+        }
+    }
+}
+
 struct AurralAlbumDetailView: View {
     let source: AurralAlbumSource
     let client: AurralClient

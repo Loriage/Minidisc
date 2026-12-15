@@ -156,7 +156,10 @@ actor ListenBrainzRecommendationProvider: RecommendationProvider {
             artistName: dto.artistCreditName,
             releaseDate: releaseDate,
             coverArtURL: coverArtURL,
-            inLibrary: false
+            inLibrary: false,
+            artistMBIDs: Set((dto.artistMbids ?? []).compactMap {
+                UUID(uuidString: $0.trimmingCharacters(in: .whitespacesAndNewlines))
+            })
         )
     }
 }

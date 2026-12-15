@@ -2,10 +2,17 @@ import SwiftUI
 
 struct LidarrArtistSearchView: View {
     var query = ""
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             LidarrArtistSearchContent(query: query)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close", systemImage: "xmark") { dismiss() }
+                            .tint(.primary)
+                    }
+                }
         }
     }
 }
@@ -57,12 +64,6 @@ struct LidarrArtistSearchContent: View {
             }
             .navigationTitle("Add to Lidarr")
             .navigationBarTitleDisplayModeInline()
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") { dismiss() }
-                        .tint(.primary)
-                }
-            }
             .searchable(text: $query, prompt: "Artist name")
             .onChange(of: query) { _, newValue in scheduleSearch(newValue) }
             .sheet(item: $selected) { artist in

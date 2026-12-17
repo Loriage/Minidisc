@@ -48,7 +48,7 @@ struct AudioStreamingDecoderTests {
     }
 
     @Test(arguments: ["stream-aac.m4a", "stream-opus.opus"])
-    func rendererSupportsCompressedPlaybackAndSeeking(filename: String) async throws {
+    func rendererSupportsCompressedPlaybackAndSeekingOnCarPlay(filename: String) async throws {
         try configureSession()
         let url = try #require(Bundle(for: AudioFixtureBundle.self).url(forResource: filename, withExtension: nil))
         let engine = AudioStreamingEngine(driverFactory: { mode in
@@ -72,6 +72,30 @@ struct AudioStreamingDecoderTests {
         engine.resume()
         try await eventually { engine.progress > position + 0.15 }
         #expect(observer.errors.isEmpty)
+    }
+
+    @Test func carPlayToBluetoothResumesRealPlaybackNearThePlayhead() async throws {
+        try configureSession()
+        let url = try makeWAV(seconds: 10)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let diagnostics = PlaybackDiagnostics()
+        let engine = AudioStreamingEngine(diagnostics: diagnostics)
+        let observer = StreamingEngineObserver()
+        engine.delegate = observer
+        engine.volume = 0
+        engine.setPlaybackRoute(.carPlay)
+        engine.play(trackID: "local", url: url, headers: [:])
+        defer { engine.stop() }
+        try await eventually { engine.progress > 0.1 && engine.isSeekable }
+        #expect(await engine.seek(to: 3))
+        let previous = engine.progress
+        engine.setPlaybackRoute(.bluetoothA2DP)
+        #expect(engine.progress >= previous - 0.1)
+        try await eventually { engine.progress > previous + 0.2 }
+        #expect(engine.progress < previous + 1.5)
+        try await eventually { diagnostics.preview().output == "RemoteIO · Bluetooth" }
+        #expect(observer.errors.isEmpty)
+        #expect(observer.ends.isEmpty)
     }
 
     @Test func localFilePauseSeekResumeAndReset() async throws {
@@ -104,7 +128,7 @@ struct AudioStreamingDecoderTests {
         #expect(observer.errors.isEmpty)
     }
 
-    @Test(arguments: [AudioPlaybackRoute.standard, .airPlay])
+    @Test(arguments: [AudioPlaybackRoute.standard, .bluetoothA2DP, .airPlay, .carPlay])
     func nativeQueueFinishesBothCopiesOfTheSameFile(route: AudioPlaybackRoute) async throws {
         try configureSession()
         let url = try makeWAV(seconds: 1)

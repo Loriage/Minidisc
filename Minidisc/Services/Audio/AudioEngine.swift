@@ -3,13 +3,14 @@ import Foundation
 
 /// Based on the actual audio output, independent of any connected CarPlay scene.
 nonisolated enum AudioPlaybackRoute: Sendable {
-    case standard, airPlay, carPlay
+    case standard, bluetoothA2DP, airPlay, carPlay
 
     init?(outputs: [AudioRouteOutputSnapshot]) {
         // The session can briefly report no ports while changing routes.
         guard !outputs.isEmpty else { return nil }
         if outputs.contains(where: { $0.portType == .airPlay }) { self = .airPlay }
         else if outputs.contains(where: { $0.portType == .carAudio }) { self = .carPlay }
+        else if outputs.contains(where: { $0.portType == .bluetoothA2DP }) { self = .bluetoothA2DP }
         else { self = .standard }
     }
 }

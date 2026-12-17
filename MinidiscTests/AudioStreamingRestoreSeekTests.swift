@@ -8,39 +8,40 @@ import Testing
 @Suite("AudioStreaming restore and manual seeks", .serialized)
 @MainActor
 struct AudioStreamingRestoreSeekTests {
-    @Test(arguments: [true, false])
-    func cachedFileSeeksOnFirstPlayingEvent(overshoot: Bool) async throws {
+    @Test(arguments: [true, false], [AudioPlaybackRoute.standard, .bluetoothA2DP])
+    func cachedFileSeeksOnFirstPlayingEvent(overshoot: Bool, route: AudioPlaybackRoute) async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).flac")
         defer { try? FileManager.default.removeItem(at: url) }
         try writeVariableBitRateFLAC(to: url, overshoot: overshoot)
-        try await verifySeek(url: url, target: 124.92)
+        try await verifySeek(url: url, target: 124.92, route: route)
     }
 
-    @Test func streamedFLACCorrectsManualSeek() async throws {
+    @Test(arguments: [AudioPlaybackRoute.standard, .bluetoothA2DP])
+    func streamedFLACCorrectsManualSeek(route: AudioPlaybackRoute) async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).flac")
         defer { try? FileManager.default.removeItem(at: file) }
         try writeVariableBitRateFLAC(to: file, overshoot: true)
         let server = try LoopbackFLACServer(data: Data(contentsOf: file))
         defer { server.stop() }
         let url = try await server.start()
-        try await verifySeek(url: url, target: 103.61)
+        try await verifySeek(url: url, target: 103.61, route: route)
         // Exclude the zero-offset probe and require a different byte range for the correction.
         #expect(Set(server.seekOffsets).count >= 2)
     }
 
-    private func verifySeek(url: URL, target: Double) async throws {
+    private func verifySeek(url: URL, target: Double, route: AudioPlaybackRoute) async throws {
         try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
         try AVAudioSession.sharedInstance().setActive(true)
-        let driver = AudioStreamingDriver(outputMode: .renderer)
+        let driver = AudioStreamingDriver(outputMode: .remoteIO)
         let diagnostics = PlaybackDiagnostics()
         let engine = AudioStreamingEngine(diagnostics: diagnostics, driverFactory: { mode in
-            #expect(mode == .renderer)
+            #expect(mode == .remoteIO)
             return driver
         })
         let observer = StreamingEngineObserver()
         engine.delegate = observer
         engine.volume = 0
-        engine.setPlaybackRoute(.standard)
+        engine.setPlaybackRoute(route)
         defer { engine.stop() }
 
         let token = engine.play(trackID: url.isFileURL ? "cached" : "stream", url: url, headers: [:])
@@ -63,10 +64,13 @@ struct AudioStreamingRestoreSeekTests {
             try #require(engine.progress >= 0.2 && engine.isSeekable)
         }
         let succeeded = await engine.seek(to: target)
-        try #require(succeeded, "Renderer position \(driver.position), frames \(driver.renderedFrames)")
+        try #require(succeeded, "\(driver.outputMode) position \(driver.position), frames \(driver.renderedFrames)")
         let position = engine.progress
         let frames = driver.renderedFrames
-        #expect(driver.outputMode == .renderer)
+        #expect(driver.outputMode == .remoteIO)
+        if route == .bluetoothA2DP {
+            #expect(diagnostics.preview().output == "RemoteIO · Bluetooth")
+        }
         #expect(!driver.muted)
         #expect(abs(position - target) < 1)
         let resumeDeadline = ContinuousClock.now + .seconds(3)
@@ -81,6 +85,11 @@ struct AudioStreamingRestoreSeekTests {
             appVersion: "test", appBuild: "0", operatingSystem: "test", playbackStatus: .playing,
             isPlaybackAvailable: true, networkPath: nil, connectionVersion: nil
         ))
+        if route == .bluetoothA2DP {
+            #expect(report.contains("route=bluetoothA2DP output=remoteIO"))
+            #expect(!report.contains("[RENDERER]"))
+            #expect(!report.contains(url.absoluteString))
+        }
         let observation = report.split(separator: "\n").first(where: { $0.contains("seek-observation") })
         if !url.isFileURL { try #require(observation != nil) }
         if let observation {

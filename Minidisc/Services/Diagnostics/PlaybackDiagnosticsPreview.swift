@@ -17,6 +17,7 @@ extension PlaybackDiagnostics {
                 let mode = sample.outputMode == .renderer ? "Renderer" : "RemoteIO"
                 output = switch sample.route {
                 case .standard: mode
+                case .bluetoothA2DP: "\(mode) · Bluetooth"
                 case .airPlay: "\(mode) · AirPlay"
                 case .carPlay: "\(mode) · CarPlay"
                 }

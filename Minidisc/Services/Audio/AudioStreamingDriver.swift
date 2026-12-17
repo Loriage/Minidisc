@@ -40,7 +40,7 @@ nonisolated final class AudioStreamingDriver: StreamingAudioDriver, AudioPlayerD
 
     init(outputMode: AudioPlayerOutputMode) {
         player = AudioPlayer(configuration: AudioPlayerConfiguration(
-            // Keep the native successor even if the renderer has decoded it ahead of playback.
+            // AudioStreaming requeues the decoded successor when seeking.
             flushQueueOnSeek: false,
             bufferSizeInSeconds: 20,
             secondsRequiredToStartPlaying: 0.5,
@@ -59,7 +59,6 @@ nonisolated final class AudioStreamingDriver: StreamingAudioDriver, AudioPlayerD
         set { callbackLock.withLock { callback = newValue } }
     }
 
-    // AudioStreaming falls back to RemoteIO if iOS cannot create the renderer.
     var outputMode: AudioPlayerOutputMode { player.outputMode }
     var state: AudioEngineState { Self.engineState(player.state) }
     var position: Double { player.progress }

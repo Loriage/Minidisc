@@ -846,7 +846,25 @@ struct PlayerRecoveryIntegrationTests {
         await h.player.stop()
     }
 
-    @Test func usesRendererAcrossCarPlayBluetoothAirPlayAndSpeaker() async throws {
+    @Test func bluetoothConnectedAtLaunchKeepsRemoteIOWhenSavingPosition() async throws {
+        let factory = StreamingDriverFactory()
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
+        let h = try RecoveryHarness(startupGrace: .seconds(30), engineOverride: engine)
+        defer { engine.stop() }
+        h.audioSession.outputs = [RecoveryTestAudioSession.headphones]
+        try await h.play(["a"])
+        let current = try #require(factory.drivers.first)
+        #expect(current.outputMode == .remoteIO)
+        current.setPosition(3)
+        await h.player.saveCurrentPosition()
+        await h.player.handleRouteChange(.routeConfigurationChange)
+        #expect(factory.drivers.count == 1)
+        #expect(!current.wasStopped)
+        #expect(engine.progress == 3)
+        await h.player.stop()
+    }
+
+    @Test func usesRendererOnlyForCarPlayAndAirPlay() async throws {
         let factory = StreamingDriverFactory()
         let engine = AudioStreamingEngine(driverFactory: factory.make)
         let h = try RecoveryHarness(startupGrace: .seconds(30), engineOverride: engine)
@@ -861,16 +879,19 @@ struct PlayerRecoveryIntegrationTests {
         #expect(factory.drivers.last?.outputMode == .renderer)
         h.audioSession.outputs = [RecoveryTestAudioSession.headphones]
         await h.player.handleRouteChange(.unknown)
+        #expect(factory.drivers.last?.outputMode == .remoteIO)
         try await h.player.skipToNext()
-        #expect(factory.drivers.last?.outputMode == .renderer)
+        #expect(factory.drivers.last?.outputMode == .remoteIO)
         h.audioSession.outputs = [.init(uid: "room", portType: .airPlay)]
         await h.player.handleRouteChange(.unknown)
+        #expect(factory.drivers.last?.outputMode == .remoteIO)
         try await h.player.skipToNext()
         #expect(factory.drivers.last?.outputMode == .renderer)
         h.audioSession.outputs = [RecoveryTestAudioSession.speaker]
         await h.player.handleRouteChange(.unknown)
+        #expect(factory.drivers.last?.outputMode == .remoteIO)
         try await h.player.skipToNext()
-        #expect(factory.drivers.last?.outputMode == .renderer)
+        #expect(factory.drivers.last?.outputMode == .remoteIO)
         await h.player.stop()
     }
 
@@ -1762,7 +1783,7 @@ struct TranscodedSeekIntegrationTests {
 @Suite("AudioStreaming playback presentation", .serialized)
 @MainActor
 struct AudioStreamingPresentationIntegrationTests {
-    @Test func radioUsesRendererOnTheBuiltInSpeaker() async throws {
+    @Test func radioUsesRemoteIOOnTheBuiltInSpeaker() async throws {
         try AVAudioSession.sharedInstance().setCategory(.playback)
         try AVAudioSession.sharedInstance().setActive(true)
         let url = try #require(Bundle(for: RecoveryAudioFixtureBundle.self).url(
@@ -1773,7 +1794,7 @@ struct AudioStreamingPresentationIntegrationTests {
         ))
         let engine = AudioStreamingEngine(driverFactory: { mode in
             let driver = AudioStreamingDriver(outputMode: mode)
-            #expect(driver.outputMode == .renderer)
+            #expect(driver.outputMode == .remoteIO)
             return driver
         })
         engine.volume = 0

@@ -25,12 +25,15 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
     private final class Deck {
         let id = UUID()
         let driver: any StreamingAudioDriver
+        // AudioStreaming may fall back to RemoteIO. Don't repeatedly reopen a working fallback.
+        let requestedOutput: AudioPlayerOutputMode
         var item: Item
         var lastPosition: Double = 0
         var ended = false
         var pendingEnd: Double?
 
-        init(driver: any StreamingAudioDriver, item: Item) {
+        init(driver: any StreamingAudioDriver, requestedOutput: AudioPlayerOutputMode, item: Item) {
+            self.requestedOutput = requestedOutput
             self.driver = driver; self.item = item
         }
     }
@@ -56,6 +59,12 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
     private var nextToken: UInt64 = 0
     private var shouldPlay = false
     private var route: AudioPlaybackRoute = .standard
+    private var preferredOutput: AudioPlayerOutputMode {
+        switch route {
+        case .airPlay, .carPlay: .renderer
+        case .standard, .bluetoothA2DP: .remoteIO
+        }
+    }
     private var userVolume: Float = 1
     private var gainDB: Float = 0
     private var metadataDuration: Double = 0
@@ -97,7 +106,7 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
             if let active, handoffToken == active.item.token, active.item.trackID == trackID {
                 handoffToken = nil
                 shouldPlay = true
-                active.driver.resume()
+                if !restoring && !seeking { active.driver.resume() }
                 // Native queue/crossfade playback may already be running. The service has
                 // just adopted this token and cannot rely on another native state change.
                 reportCurrentPlaybackState(active)
@@ -115,7 +124,8 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
                     self.active = incoming
                     incoming.driver.volume = userVolume
                     incoming.driver.resume()
-                } else if prepared.queued, active.pendingEnd != nil, prepared.item.entryID != nil {
+                } else if prepared.queued, active.pendingEnd != nil, prepared.item.entryID != nil,
+                          active.requestedOutput == preferredOutput {
                     // EOF already moved the native queue while we were paused. Adopt that
                     // confirmed entry without restarting it or skipping another song.
                     active.item = prepared.item
@@ -180,16 +190,17 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
             if let position = active.pendingEnd {
                 active.pendingEnd = nil
                 finish(active, position: position)
-                if let incoming = self.active, !incoming.ended {
+                if let incoming = self.active, !incoming.ended, !restoring {
                     incoming.driver.resume()
                     reportCurrentPlaybackState(incoming)
                 }
                 startTimer()
                 return
             }
-            if !seeking {
+            updateActiveOutput()
+            if !seeking, !restoring, self.active === active {
                 active.driver.resume()
-                if !restoring, active.driver.state == .playing { report(.playing, deck: active) }
+                if active.driver.state == .playing { report(.playing, deck: active) }
             }
             startTimer()
         }
@@ -300,36 +311,67 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
             self.route = route
             stopSilentSeekOnAirPlay()
             if route == .airPlay, let preparation, preparation.overlap > 0 {
-                let item = preparation.item
-                discardPreparation(reloadNativeQueue: false)
-                item.entryID = nil
-                item.startedAt = nil
-                item.audibleDuration = 0
-                self.preparation = Preparation(item: item, overlap: 0)
+                resetPreparation(preparation, overlap: 0)
             }
+            updateActiveOutput()
             submitNativeQueueIfReady()
+        }
+    }
+
+    private func resetPreparation(_ pending: Preparation, overlap: Double) {
+        discardPreparation(reloadNativeQueue: false)
+        pending.item.entryID = nil
+        pending.item.startedAt = nil
+        pending.item.audibleDuration = 0
+        preparation = Preparation(item: pending.item, overlap: overlap)
+    }
+
+    // AudioStreaming fixes the output at creation. Never restart a song on an AirPlay
+    // speaker to change modes: it can ignore mute while seeking back to the playhead.
+    private func updateActiveOutput() {
+        guard let active, !active.ended, active.pendingEnd == nil, !seeking, !restoring,
+              active.requestedOutput != preferredOutput else { return }
+        let position = finite(active.driver.position)
+        let live = active.item.trackID.hasPrefix("radio:") || (!active.driver.isSeekable && duration == 0)
+        if route == .airPlay && !live { return }
+        // Don't reconnect a paused live stream or start a fresh song just to change its output.
+        if !shouldPlay && (live || position == 0) { return }
+        if let preparation { resetPreparation(preparation, overlap: preparation.overlap) }
+        if live || position == 0 {
+            dispose(active)
+            active.item.entryID = nil
+            let replacement = makeDeck(active.item, volume: userVolume)
+            self.active = replacement
+            report(.buffering, deck: replacement)
+            replacement.driver.play(url: active.item.url, headers: active.item.headers)
+        } else {
+            restore(active, at: position)
         }
     }
 
     /// AudioStreaming reports the requested target before rendering it. Require two advancing
     /// observations of decoded frames at the target while muted, never just `progress == target`.
     func seek(to seconds: Double) async -> Bool {
+        await seek(to: seconds, restoringDeck: nil)
+    }
+
+    private func seek(to seconds: Double, restoringDeck: UUID?) async -> Bool {
         guard seconds.isFinite, seconds >= 0 else { return false }
         let request: (deck: Deck, generation: UInt64, canCorrectOffset: Bool)? = lock.withLock {
-            guard var active else { return nil }
+            guard var active, !Task.isCancelled else { return nil }
             if active.item.entryID != nil, active.driver.duration > 0, !active.driver.isSeekable {
                 return nil
+            }
+            if let restoringDeck {
+                guard active.id == restoringDeck, restoring else { return nil }
+            } else if restoring {
+                invalidateSeek()
             }
             let needsSilentReader = route == .airPlay && active.driver.outputMode == .renderer
                 && (!shouldPlay || active.pendingEnd != nil)
             // With flushQueueOnSeek disabled the reader requeues decoded entries itself.
-            // Only a new reader, an EOF restart or an overlap needs a fresh preparation.
             if let pending = preparation, needsSilentReader || active.pendingEnd != nil || pending.deck != nil {
-                discardPreparation(reloadNativeQueue: false)
-                pending.item.entryID = nil
-                pending.item.startedAt = nil
-                pending.item.audibleDuration = 0
-                preparation = Preparation(item: pending.item, overlap: pending.overlap)
+                resetPreparation(pending, overlap: pending.overlap)
             }
             let position = needsSilentReader ? progress : 0
             seekGeneration &+= 1
@@ -436,6 +478,7 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
                         finish(request.deck, position: end)
                     }
                 } else {
+                    updateActiveOutput()
                     submitNativeQueueIfReady()
                 }
                 return true
@@ -450,7 +493,7 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
         }
     }
 
-    // A speaker may ignore the renderer's mute, even if the seek began on another output.
+    // AirPlay can ignore renderer mute even if a seek started on another route.
     private func stopSilentSeekOnAirPlay() {
         guard !shouldPlay, seeking, route == .airPlay,
               let active, active.driver.outputMode == .renderer else { return }
@@ -473,10 +516,9 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
     }
 
     private func makeDeck(_ item: Item, volume: Float, silent: Bool = false) -> Deck {
-        // The renderer adapts to route changes itself, including for live radio.
-        // AirPlay speakers can ignore its mute and volume during a silent restore.
-        let mode: AudioPlayerOutputMode = route == .airPlay && (silent || volume == 0) ? .remoteIO : .renderer
-        let deck = Deck(driver: factory(mode), item: item)
+        let needsLocalMute = route == .airPlay && (silent || volume == 0)
+        let mode: AudioPlayerOutputMode = needsLocalMute ? .remoteIO : preferredOutput
+        let deck = Deck(driver: factory(mode), requestedOutput: mode, item: item)
         let id = deck.id
         deck.driver.volume = volume
         deck.driver.applyGain(dB: item.gain)
@@ -493,10 +535,10 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
         guard let active, active.item.entryID != nil, !seeking, !restoring,
               !active.ended, active.pendingEnd == nil,
               let preparation, preparation.overlap == 0, !preparation.queued else { return }
-        // After a silent AirPlay restore, start the next track on the renderer.
-        if route == .airPlay && active.driver.outputMode == .remoteIO { return }
-        // The EQ sits before the renderer. By the audible handoff a queued successor
-        // would already be buffered with the outgoing track's gain.
+        // A silent restore or a mid-song route change may leave this item on RemoteIO.
+        // Start the next one with the route's normal output.
+        if active.requestedOutput != preferredOutput { return }
+        // Renderer buffers through the EQ before the audible handoff.
         if active.driver.outputMode == .renderer && active.item.gain != preparation.item.gain { return }
         preparation.queued = true
         active.driver.queue(url: preparation.item.url, headers: preparation.item.headers)
@@ -523,16 +565,20 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
         // removeFromQueue only removes entries still in `upcoming`.
         // Recreate at the confirmed position to avoid playing a cancelled, already decoded song.
         // This can briefly buffer when editing an already-preloaded queue.
-        let position = finite(old.driver.position)
+        restore(old, at: finite(old.driver.position))
+    }
+
+    private func restore(_ old: Deck, at position: Double) {
         invalidateSeek()
         restoring = true
         let replacement = reopenSilently(old, at: position)
         report(.buffering, deck: replacement)
-        restorationTask = Task { [weak self] in
+        restorationTask = Task { [weak self, id = replacement.id] in
             guard let self else { return }
-            let success = await self.seek(to: position)
+            let success = await self.seek(to: position, restoringDeck: id)
             self.lock.withLock {
-                guard self.active === replacement else { return }
+                guard let replacement = self.active, replacement.id == id,
+                      self.restoring, !Task.isCancelled else { return }
                 self.restoring = false
                 self.restorationTask = nil
                 if success {
@@ -543,10 +589,12 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
                         }
                         return
                     }
+                    self.updateActiveOutput()
+                    guard self.active === replacement else { return }
                     self.submitNativeQueueIfReady()
                     if self.shouldPlay { self.startTimer() }
                     self.report(self.shouldPlay ? .playing : .paused, deck: replacement)
-                } else if !Task.isCancelled {
+                } else {
                     self.storedDelegate?.audioEngineDidError(
                         AudioEngineFailure(error: URLError(.cannotDecodeContentData)),
                         playbackToken: replacement.item.token
@@ -633,6 +681,8 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
                 startedAt: incoming.item.startedAt ?? Date(), position: currentPosition,
                 audibleDuration: incoming.item.audibleDuration
             )
+            // While paused at EOF the native reader already belongs to this successor.
+            updateActiveOutput()
         } else {
             promoted = nil
         }

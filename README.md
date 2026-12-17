@@ -5,7 +5,7 @@
 <h1 align="center">Minidisc</h1>
 
 <p align="center">
-  Minidisc is an opinionated music player for iOS that brings together music from your own server and local files, with an experience close to Apple Music.
+  An opinionated music player for iOS that brings your local files and self-hosted music together in one library.
 </p>
 
 <p align="center">
@@ -14,134 +14,168 @@
   <a href="https://swift.org"><img src="https://img.shields.io/badge/Swift-6-orange.svg" alt="Swift 6"></a>
 </p>
 
+<p align="center">
+  <a href="https://apps.apple.com/app/id6794636813">App Store</a> ·
+  <a href="https://github.com/Loriage/Minidisc/releases">Releases</a> ·
+  <a href="#installation">Installation</a>
+</p>
+
 ## Screenshots
 
-|                        Home                        |                        Discover                        |                        Player                        |                        Album                        |                           Lidarr                           |
-| :------------------------------------------------: | :----------------------------------------------------: | :--------------------------------------------------: | :-------------------------------------------------: | :--------------------------------------------------------: |
+| Home | Discover | Player | Album | Lidarr |
+| :---: | :---: | :---: | :---: | :---: |
 | <img src="assets/screenshots/home.jpeg" width="150"> | <img src="assets/screenshots/discover.jpeg" width="150"> | <img src="assets/screenshots/player.jpeg" width="150"> | <img src="assets/screenshots/album.jpeg" width="150"> | <img src="assets/screenshots/lidarr-album.jpeg" width="150"> |
 
 ## What is Minidisc?
 
-Minidisc is an opinionated music player for iOS, written in Swift and SwiftUI. Play local files, stream from your own server, or bring both together in one library. It uses the Subsonic and OpenSubsonic API, so it works with [Navidrome](https://www.navidrome.org), [Aurral](https://aurral.org), and other servers that follow these standards.
+Minidisc is a native iOS music player written in Swift and SwiftUI, inspired by Apple Music and designed for people who own their music.
 
-Minidisc does not use accounts or subscriptions, and it does not track you, so your music stays between your device and your server. It gives you the same smooth experience as Apple Music, but it plays the music that you own.
+It supports the Subsonic and OpenSubsonic APIs and works with [Navidrome](https://www.navidrome.org), [Aurral](https://aurral.org) and other compatible servers.
+
+You can also use Minidisc with local music folders, either on their own or alongside your server library. Both sources share the same interface, search and playback queue.
+
+Minidisc doesn't require an account or a subscription and doesn't track your listening activity.
 
 ## An opinionated fork
 
-Minidisc is a fork of [Cassette](https://github.com/CassetteLab/cassette), which Mathieu Dubart wrote as a good client for iOS and macOS. Minidisc takes a different, narrower path, and it follows four rules:
+Minidisc is a fork of [Cassette](https://github.com/CassetteLab/cassette), an open-source music player for iOS and macOS developed by Mathieu Dubart.
 
-- **iOS only.** Minidisc does not support macOS, because each screen is made for the phone.
-- **Opinionated.** Minidisc has few settings and good defaults, because it makes the decisions for you and keeps the interface simple.
-- **Smooth first.** Minidisc adds a function only when the function feels as good as Apple Music.
-- **Familiar.** The tab bar, the mini-player, the player screen, and the Home shelves use the usual iOS patterns, so you do not have to learn them.
+While both projects share the same foundations, Minidisc takes a slightly different approach.
 
-If you want the largest set of functions on Mac and iPhone, use Cassette. If you want the simplest iOS player for your own library, use Minidisc.
+- **iOS only.** Development focuses exclusively on the iPhone and its native UI conventions.
+- **Opinionated.** Fewer settings, sensible defaults and consistent behavior throughout the app.
+- **Smooth first.** Playback, navigation and transitions take priority over adding new features.
+- **Familiar.** The interface follows many of the conventions found in Apple Music, from the mini-player to the way you browse your library.
+
+If you're looking for a client that also supports macOS, I'd recommend taking a look at Cassette.
 
 ## Features
 
-**A player that is close to Apple Music**
+**Native iOS experience**
 
-- Native iOS 26 design with Liquid Glass.
-- A full-screen player with a large cover.
-- A mini-player that stays in the tab bar, and you tap it to open the full player.
-- A Home screen with your top picks, your recent music, and one shelf for each genre.
-- Background playback with lock screen and Control Center controls.
-- AirPlay support.
-- CarPlay support for browsing your library and controlling playback from your car.
+- Native iOS 26 interface with Liquid Glass.
+- Full-screen player with artwork-based backgrounds.
+- Mini-player integrated into the tab bar.
+- Personalized Home screen with top picks, recently played music and genre shelves.
+- Background playback with Lock Screen and Control Center controls.
+- AirPlay and CarPlay support.
+- Siri and Shortcuts integration.
+
+**Playback**
+
+- Gapless playback and crossfade.
+- ReplayGain support.
+- Lossless streaming and Ogg Opus support.
+- Lyrics, shuffle, repeat and queue management.
+- Animated album artwork in the player and on the Lock Screen when supported by your server.
+- Automatic restoration of the playback queue and position.
 
 **Your library**
 
-- Browse your playlists, artists, albums, downloads, and favorites.
-- Local music folders, with songs and albums alongside your server music in Home, Discover, Library, and Search. Start with local files and connect a server later.
-- Search all of your library.
-- Offline mode, so you can download albums, playlists, or single tracks.
-- Manage your favorites offline and sync them when you reconnect.
-- Lyrics, shuffle, repeat, and a full queue.
-- The app keeps your session and continues from the last position.
+- Browse artists, albums, songs, playlists and favorites.
+- Local music folders alongside your server collection.
+- Unified search across local and server music.
+- Download albums, playlists and individual tracks for offline playback.
+- Manage favorites offline and sync changes when you reconnect.
+- Smart Shuffle and personalized recommendations.
+- **Wrapped**, a yearly summary of your listening history.
 
-**More functions**
+**Integrations**
 
-- **Wrapped** gives you a summary of your year of listening.
-- **ListenBrainz** scrobbles your plays and gets recommendations for you.
-- **Last.fm** can scrobble your plays and share Now Playing. Connect with your [Last.fm API key and shared secret](https://www.last.fm/api/account/create) in Settings → Integrations → Last.fm. If your server already scrobbles to Last.fm, leave scrobbling off in Minidisc.
-- **AudioMuse-AI** builds weekly mood playlists from the sound of your music.
-- **Lidarr** manages your music collection from the app: add artists, monitor and search for missing albums, pick releases with an interactive search, and follow the download queue with manual import.
-- **Aurral** lets you request artists and albums, follow their status, and create, schedule, or run Flows. It can also connect to a separate Aurral instance using a personal API key.
-- **Animated album artwork** in the player and on the Lock Screen when your server provides a supported animated cover.
-- **Siri and Shortcuts** let you start music from your library and control playback.
+- **ListenBrainz** for scrobbling and personalized recommendations.
+- **Last.fm** for scrobbling and Now Playing. Both can be enabled independently.
+- **AudioMuse-AI** for weekly mood playlists generated from the audio analysis of your library.
+- **Lidarr** for managing artists, monitoring albums, searching for releases, tracking downloads and handling manual imports.
+- **Aurral** for requesting music, following releases and managing Flows.
+
+> [!NOTE]
+> Some features, including Aurral, Last.fm and animated artwork, are currently available in the beta builds.
 
 **Privacy**
 
-- Minidisc does not track you. Library and playback traffic goes directly to your configured server.
-- If you use LRCLIB for lyrics, directly or as a fallback, it receives song details but never your server credentials.
-- Last.fm scrobbling and Now Playing are separate opt-ins. Offline scrobbles stay on this device until sent. Disconnecting clears the queue.
-- Minidisc keeps your credentials only in the iOS Keychain.
-- Minidisc can send custom HTTP headers for a server behind a reverse proxy, for example Cloudflare Access or Authelia.
+- No advertising, analytics or tracking.
+- Direct communication between your device and your music server.
+- Credentials stored in the iOS Keychain.
+- Optional third-party integrations.
+- LRCLIB receives song metadata when used for lyrics, but never your server credentials.
+
+See the [privacy policy](https://minidisc.dev/privacy) for more information.
 
 ## Installation
 
-### iOS: sideload the app
+### App Store
 
-1. Download the `.ipa` file from the [Releases](../../releases) page.
-2. Install the file with AltStore, Sideloadly, or a different sideload tool. The tool signs the app with your Apple ID during the installation.
+The official release of Minidisc is available on the [App Store](https://apps.apple.com/app/id6794636813). If you'd like to try upcoming features and provide feedback, you can join the [TestFlight beta](https://testflight.apple.com/join/WvfJraEE).
 
-### Build from the source
+### Sideloading
 
-You need these items:
+1. Download `Minidisc.ipa` from the [Releases](https://github.com/Loriage/Minidisc/releases) page.
+2. Install it using AltStore, Sideloadly or your preferred sideloading tool.
 
-- macOS 15 or later, with Xcode 26 or later.
-- Local music files or a Subsonic, OpenSubsonic, or Navidrome server.
+Beta builds are also available on the Releases page.
+
+### Build from source
+
+Prerequisites:
+
+- Xcode 26 or later on a compatible Mac.
 - An Apple Developer account for signing builds on a physical device.
 
-Do these steps:
+Clone the repository and open the Xcode project.
 
-1. Clone the repository and open the project.
-    ```bash
-    git clone https://github.com/Loriage/Minidisc.git
-    cd Minidisc
-    open Minidisc.xcodeproj
-    ```
-    Swift Package Manager fetches SwiftSonic, the Minidisc AudioStreaming fork, and its codec dependencies automatically.
-2. Select your team in **Signing & Capabilities** and configure Siri and CarPlay for your App ID. CarPlay signing requires the corresponding [entitlement from Apple](https://developer.apple.com/carplay/).
-3. Select an iOS 26.1 or later device or simulator.
-4. Build and run the app when you press Command-R.
-5. At the first start, choose local music folders or connect to a server. To connect, enter your server address, username, and password, then tap **Connect**. If your server is behind a reverse proxy that needs custom headers, open **Advanced** and add the headers.
+```bash
+git clone https://github.com/Loriage/Minidisc.git
+cd Minidisc
+open Minidisc.xcodeproj
+```
+
+Swift Package Manager will automatically resolve SwiftSonic, the Minidisc AudioStreaming fork and its codec dependencies.
+
+1. Select your development team under **Signing & Capabilities**.
+2. Configure Siri and CarPlay for your App ID. CarPlay requires a [specific entitlement from Apple](https://developer.apple.com/carplay/).
+3. Select an iPhone or simulator running iOS 26.1 or later.
+4. Press **⌘R** to build and run.
 
 ## Requirements
 
 - iOS 26.1 or later.
-- Local music files or a Subsonic, OpenSubsonic, or Navidrome server. A server is optional when using local files.
+- Local music files, a Subsonic-compatible server, or both.
+
+On first launch, you can select a local music folder or connect to a server. Additional sources can be configured later in Settings.
+
+If your server is behind a reverse proxy such as Cloudflare Access or Authelia, custom HTTP headers can be configured under **Advanced**.
 
 ## Server compatibility
 
-Minidisc works with each server that has the Subsonic or OpenSubsonic API. Navidrome is the recommended server, and the team tests Minidisc primarily with Navidrome. If your server has the Subsonic API but a function does not work, [open an issue](https://github.com/Loriage/Minidisc/issues).
+Minidisc supports the Subsonic and OpenSubsonic APIs.
+
+[Navidrome](https://www.navidrome.org) is the recommended server and the one Minidisc is primarily tested against. Some features may vary depending on your server implementation.
+
+If you encounter a compatibility issue, please [open an issue](https://github.com/Loriage/Minidisc/issues) with your server name and version.
 
 ## Architecture
 
-This information is for developers:
-
-- **UI.** SwiftUI views with `@Observable @MainActor` view models, and the views have no business logic.
-- **Services.** Swift actors, for example `PlayerService` and `LibraryService`, that do not import SwiftUI or UIKit.
-- **Playback.** `AudioStreamingEngine` uses a custom [AudioStreaming fork](https://github.com/Loriage/AudioStreaming) for gapless playback, crossfades, ReplayGain, and Opus support. It connects to `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter` for system playback controls.
+- **UI.** SwiftUI views with `@Observable` and `@MainActor` view models.
+- **Services.** Swift actors such as `PlayerService` and `LibraryService`, independent of SwiftUI and UIKit.
+- **Playback.** `AudioStreamingEngine` uses a custom [AudioStreaming fork](https://github.com/Loriage/AudioStreaming) with support for gapless playback, crossfade, ReplayGain and Opus decoding.
+- **System integration.** `MPNowPlayingInfoCenter` and `MPRemoteCommandCenter` for system playback controls.
 - **Subsonic API.** [SwiftSonic](https://github.com/CassetteLab/swiftsonic) handles Subsonic and OpenSubsonic requests.
-- **Integrations.** ListenBrainz, Last.fm, AudioMuse-AI, and Lidarr each have their own client and settings.
-- **Persistence.** SwiftData for the app data, and Keychain for the credentials.
-- **Concurrency.** Swift 6 strict concurrency.
-- **Dependencies.** SwiftSonic and the AudioStreaming fork. AudioStreaming also brings in Ogg, Vorbis, and Opus codec packages.
+- **Integrations.** Dedicated clients for ListenBrainz, Last.fm, AudioMuse-AI, Lidarr and Aurral.
+- **Persistence.** SwiftData for application data and Keychain for credentials.
+- **Concurrency.** Swift 6 with strict concurrency enabled.
+- **Dependencies.** SwiftSonic and AudioStreaming, including Ogg, Vorbis and Opus codec packages.
 
 ## License
 
-Minidisc uses the [MPL-2.0](LICENSE) license.
+Minidisc is licensed under the [Mozilla Public License 2.0](LICENSE).
 
-- You can use, study, change, and share the source.
-- Changed files stay under MPL-2.0, but you can combine them with proprietary code in a larger work.
+[SwiftSonic](https://github.com/CassetteLab/swiftsonic) and [AudioStreaming](https://github.com/Loriage/AudioStreaming) are distributed under the MIT license. The Ogg, Vorbis and Opus dependencies use BSD-style licenses.
 
-Dependencies: [SwiftSonic](https://github.com/CassetteLab/swiftsonic) and [AudioStreaming](https://github.com/Loriage/AudioStreaming) use the MIT license. The Ogg, Vorbis, and Opus codec dependencies use BSD-style licenses.
+See [NOTICE](NOTICE) and [COPYRIGHT](COPYRIGHT) for additional attribution.
 
 ## Acknowledgments
 
-- [Cassette](https://github.com/CassetteLab/cassette) by Mathieu Dubart, the original project Minidisc is built on.
-- [AudioStreaming](https://github.com/dimitris-c/AudioStreaming) by Dimitris C., powering Minidisc’s audio playback through a [custom fork](https://github.com/Loriage/AudioStreaming).
+- [Cassette](https://github.com/CassetteLab/cassette) by Mathieu Dubart, the original project Minidisc is based on.
+- [AudioStreaming](https://github.com/dimitris-c/AudioStreaming) by Dimitris C., powering playback through a [custom fork](https://github.com/Loriage/AudioStreaming).
 - The [Navidrome](https://www.navidrome.org) team for their self-hosted music server.
-- The [OpenSubsonic](https://opensubsonic.netlify.app) community for extending and improving the Subsonic API.
-
+- The [OpenSubsonic](https://opensubsonic.netlify.app) community for extending the Subsonic API.

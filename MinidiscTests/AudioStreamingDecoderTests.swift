@@ -1,3 +1,4 @@
+import AudioStreaming
 import AVFoundation
 import Foundation
 import Testing
@@ -46,6 +47,33 @@ struct AudioStreamingDecoderTests {
         #expect(observer.errors.isEmpty)
     }
 
+    @Test(arguments: ["stream-aac.m4a", "stream-opus.opus"])
+    func rendererSupportsCompressedPlaybackAndSeeking(filename: String) async throws {
+        try configureSession()
+        let url = try #require(Bundle(for: AudioFixtureBundle.self).url(forResource: filename, withExtension: nil))
+        let engine = AudioStreamingEngine(driverFactory: { mode in
+            let driver = AudioStreamingDriver(outputMode: mode)
+            #expect(driver.outputMode == .renderer)
+            return driver
+        })
+        let observer = StreamingEngineObserver()
+        engine.delegate = observer
+        engine.setPlaybackRoute(.carPlay)
+        engine.volume = 0
+        engine.play(trackID: filename, url: url, headers: [:])
+        defer { engine.stop() }
+        try await eventually { engine.progress > 0.1 && engine.isSeekable }
+        #expect(await engine.seek(to: 3))
+        try await eventually { engine.progress > 3.2 }
+        engine.pause()
+        let position = engine.progress
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(abs(engine.progress - position) < 0.1)
+        engine.resume()
+        try await eventually { engine.progress > position + 0.15 }
+        #expect(observer.errors.isEmpty)
+    }
+
     @Test func localFilePauseSeekResumeAndReset() async throws {
         try configureSession()
         let url = try makeWAV(seconds: 6)
@@ -76,14 +104,15 @@ struct AudioStreamingDecoderTests {
         #expect(observer.errors.isEmpty)
     }
 
-    @Test func nativeQueueFinishesBothCopiesOfTheSameFile() async throws {
+    @Test(arguments: [AudioPlaybackRoute.standard, .airPlay])
+    func nativeQueueFinishesBothCopiesOfTheSameFile(route: AudioPlaybackRoute) async throws {
         try configureSession()
         let url = try makeWAV(seconds: 1)
         defer { try? FileManager.default.removeItem(at: url) }
         let engine = AudioStreamingEngine()
         let observer = StreamingEngineObserver()
         engine.delegate = observer
-        engine.volume = 0
+        engine.setPlaybackRoute(route)
         let first = engine.play(trackID: "repeat", url: url, headers: [:])
         defer { engine.stop() }
         engine.preloadNext(trackID: "repeat", url: url, headers: [:], crossfadeDuration: 0, replayGainDB: 0)
@@ -114,7 +143,12 @@ struct AudioStreamingDecoderTests {
         try await eventually { engine.progress > 0.1 }
         #expect(await engine.seek(to: 1.5))
         try await eventually { !observer.ends.isEmpty }
-        #expect(observer.ends.first?.promotedPlayback?.trackID == "second")
+        let promoted = try #require(observer.ends.first?.promotedPlayback)
+        #expect(promoted.trackID == "second")
+        #expect(engine.play(trackID: "second", url: url, headers: [:]) == promoted.playbackToken)
+        try await eventually { observer.ends.count == 2 }
+        #expect(observer.ends.last?.endedPlaybackToken == promoted.playbackToken)
+        #expect(observer.ends.last?.promotedPlayback == nil)
         #expect(observer.errors.isEmpty)
     }
 

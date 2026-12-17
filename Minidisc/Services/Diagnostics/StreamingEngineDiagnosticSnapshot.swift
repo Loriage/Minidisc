@@ -1,3 +1,4 @@
+import AudioStreaming
 import Foundation
 
 /// AudioStreaming does not expose AVPlayer access logs or buffered ranges. Report only
@@ -12,9 +13,10 @@ nonisolated struct StreamingEngineDiagnosticSnapshot: Sendable, Equatable {
     let seeking: Bool
     let queued: Bool
     let overlapping: Bool
-    let airPlay: Bool
+    let route: AudioPlaybackRoute
+    let outputMode: AudioPlayerOutputMode
 
     var description: String {
-        "engine=AudioStreaming version=1.4.5+opus.e92f3e8 item=\(token.rawValue) state=\(state) position=\(position) duration=\(duration) rendered-frames=\(renderedFrames) intent-play=\(intended) seeking=\(seeking) queued=\(queued) overlap=\(overlapping) airplay=\(airPlay) pcm-hz=44100"
+        "engine=AudioStreaming version=26.12.1 item=\(token.rawValue) state=\(state) position=\(position) duration=\(duration) rendered-frames=\(renderedFrames) intent-play=\(intended) seeking=\(seeking) queued=\(queued) overlap=\(overlapping) airplay=\(route == .airPlay) route=\(route) output=\(outputMode) pcm-hz=44100"
     }
 }

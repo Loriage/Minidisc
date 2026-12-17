@@ -693,8 +693,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/Loriage/AudioStreaming";
 			requirement = {
-				kind = revision;
-				revision = e92f3e8f9fd93803ac18e8f4d81cb54edba836d4;
+					kind = exactVersion;
+					version = 26.12.1;
 			};
 		};
 		DBA4A77B2F9BE3C8008BC5A9 /* XCRemoteSwiftPackageReference "swiftsonic" */ = {

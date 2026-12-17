@@ -35,12 +35,19 @@ nonisolated struct PlaybackRequestDiagnostics: Sendable, Equatable {
 
 /// Response bodies, endpoint strings and server error messages are intentionally discarded.
 nonisolated struct PlaybackDiagnosticFailure: Sendable, Equatable {
+    struct Resume: Sendable, Equatable {
+        let target: TimeInterval
+        let elapsed: TimeInterval
+    }
+
     enum Kind: String, Sendable { case http, subsonic, network, decoding, configuration, redirectBlocked, timeout, offline, mediaUnavailable, audioUnavailable, seekFailed, cancelled, other }
     let kind: Kind
     let status: Int?
     let codes: AudioEngineFailure
+    let resume: Resume?
 
-    init(_ error: any Error) {
+    init(_ error: any Error, resume: Resume? = nil) {
+        self.resume = resume
         var kind: Kind = .other
         var status: Int?
         var underlying: any Error = error
@@ -100,7 +107,10 @@ nonisolated struct PlaybackDiagnosticFailure: Sendable, Equatable {
     }
 
     var description: String {
-        "kind=\(kind.rawValue) status=\(status.map(String.init) ?? "n/a") status-meaning=\(statusMeaning) codes=\(codes.diagnosticDescription) meaning=\(codes.diagnosticMeaning)"
+        if let resume {
+            return "kind=\(kind.rawValue)" + String(format: " resume-target=%.2fs elapsed=%.2fs", resume.target, resume.elapsed)
+        }
+        return "kind=\(kind.rawValue) status=\(status.map(String.init) ?? "n/a") status-meaning=\(statusMeaning) codes=\(codes.diagnosticDescription) meaning=\(codes.diagnosticMeaning)"
     }
 }
 

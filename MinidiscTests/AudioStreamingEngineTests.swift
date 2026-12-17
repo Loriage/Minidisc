@@ -1,3 +1,4 @@
+import AudioStreaming
 import Foundation
 import Synchronization
 import Testing
@@ -20,9 +21,11 @@ nonisolated final class StreamingDriverStub: StreamingAudioDriver, @unchecked Se
     }
     private let storage = Mutex(Storage())
     let entry = UUID()
+    let outputMode: AudioPlayerOutputMode
     let renderSeek: Bool
     let sendsStartEvent: Bool
-    init(renderSeek: Bool = true, sendsStartEvent: Bool = true) {
+    init(outputMode: AudioPlayerOutputMode = .renderer, renderSeek: Bool = true, sendsStartEvent: Bool = true) {
+        self.outputMode = outputMode
         self.renderSeek = renderSeek
         self.sendsStartEvent = sendsStartEvent
     }
@@ -91,8 +94,8 @@ nonisolated final class StreamingDriverFactory: Sendable {
     private let storage = Mutex<[StreamingDriverStub]>([])
     let renderSeek: Bool
     init(renderSeek: Bool = true) { self.renderSeek = renderSeek }
-    func make() -> any StreamingAudioDriver {
-        let driver = StreamingDriverStub(renderSeek: renderSeek)
+    func make(_ mode: AudioPlayerOutputMode) -> any StreamingAudioDriver {
+        let driver = StreamingDriverStub(outputMode: mode, renderSeek: renderSeek)
         storage.withLock { $0.append(driver) }
         return driver
     }
@@ -126,7 +129,7 @@ struct AudioStreamingEngineTests {
 
     @Test func immediatePlaybackDoesNotEndWithAStaleBufferingEvent() {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         let observer = StreamingEngineObserver()
         engine.delegate = observer
         let token = engine.play(trackID: "one", url: url, headers: [:])
@@ -139,7 +142,7 @@ struct AudioStreamingEngineTests {
     @Test func parsedDurationIsAvailableBeforeTheStartCallback() {
         let driver = StreamingDriverStub(sendsStartEvent: false)
         driver.duration = 120.25
-        let engine = AudioStreamingEngine(driverFactory: { driver })
+        let engine = AudioStreamingEngine(driverFactory: { _ in driver })
         engine.play(trackID: "song", url: url, headers: [:])
         engine.setTrackDuration(123)
         defer { engine.stop() }
@@ -148,7 +151,7 @@ struct AudioStreamingEngineTests {
 
     @Test func parsedDurationReplacesEitherCatalogEstimateAndSurvivesTemporaryUnavailability() {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         engine.play(trackID: "one", url: url, headers: [:])
         defer { engine.stop() }
         let driver = factory.drivers[0]
@@ -165,7 +168,7 @@ struct AudioStreamingEngineTests {
 
     @Test func renderedPositionNeverBecomesTheTotalDuration() {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         engine.play(trackID: "one", url: url, headers: [:])
         defer { engine.stop() }
         #expect(engine.duration == 10)
@@ -180,7 +183,7 @@ struct AudioStreamingEngineTests {
 
     @Test func freshLoadsAndResetRejectOldCallbacks() {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         let observer = StreamingEngineObserver()
         engine.delegate = observer
         engine.volume = 0.3
@@ -203,9 +206,10 @@ struct AudioStreamingEngineTests {
 
     @Test func nativeQueuePromotesDuplicateSongWithoutReopening() throws {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         let observer = StreamingEngineObserver()
         engine.delegate = observer
+        engine.applyReplayGain(dB: 3)
         let first = engine.play(trackID: "same", url: url, headers: ["X-Test": "value"])
         defer { engine.stop() }
         engine.preloadNext(trackID: "same", url: url, headers: ["X-Test": "value"],
@@ -226,9 +230,10 @@ struct AudioStreamingEngineTests {
 
     @Test func manualNextDoesNotInheritTheQueuedReadersPositionOrLateEvents() throws {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         let observer = StreamingEngineObserver()
         engine.delegate = observer
+        engine.applyReplayGain(dB: 3)
         let first = engine.play(trackID: "one", url: url, headers: [:])
         defer { engine.stop() }
         let old = factory.drivers[0]
@@ -248,25 +253,153 @@ struct AudioStreamingEngineTests {
         #expect(observer.states.last?.1 == next)
     }
 
+    @Test(arguments: [AudioPlaybackRoute.airPlay, .carPlay])
+    func switchingOutputsKeepsTheSameRendererAndPausedQueue(route: AudioPlaybackRoute) throws {
+        let factory = StreamingDriverFactory()
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
+        let observer = StreamingEngineObserver()
+        engine.delegate = observer
+        defer { engine.stop() }
+        engine.play(trackID: "one", url: url, headers: [:])
+        let local = try #require(factory.drivers.first)
+        #expect(local.outputMode == .renderer)
+        local.setPosition(3)
+        engine.pause()
+        engine.preloadNext(trackID: "two", url: url, headers: [:], crossfadeDuration: 0, replayGainDB: 0)
+        engine.setPlaybackRoute(route)
+        #expect(factory.drivers.count == 1)
+        #expect(local.state == .paused)
+        #expect(local.queuedCount == 1)
+        #expect(engine.progress == 3)
+        engine.resume()
+        local.finish(startingNext: true)
+        let promoted = try #require(observer.ends.first?.promotedPlayback)
+        #expect(engine.play(trackID: "two", url: url, headers: [:]) == promoted.playbackToken)
+        engine.setPlaybackRoute(.standard)
+        #expect(factory.drivers.count == 1)
+        #expect(!local.wasStopped)
+    }
+
+    @Test func airPlayPausedSeekAndMutedRestoreNeverResumeAnAudibleRenderer() async throws {
+        let factory = StreamingDriverFactory()
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
+        defer { engine.stop() }
+        engine.setPlaybackRoute(.airPlay)
+        engine.play(trackID: "one", url: url, headers: [:])
+        let speaker = try #require(factory.drivers.first)
+        engine.pause()
+        #expect(await engine.seek(to: 4))
+        #expect(speaker.wasStopped)
+        let reader = try #require(factory.drivers.last)
+        #expect(reader.outputMode == .remoteIO)
+        #expect(reader.state == .paused)
+        #expect(abs(engine.progress - 4) < 0.5)
+        engine.volume = 0
+        engine.play(trackID: "two", url: url, headers: [:])
+        #expect(factory.drivers.last?.outputMode == .remoteIO)
+        engine.volume = 1
+        engine.play(trackID: "three", url: url, headers: [:])
+        #expect(factory.drivers.last?.outputMode == .renderer)
+    }
+
+    @Test(arguments: [AudioPlaybackRoute.standard, .airPlay, .carPlay])
+    func rendererSeekWithBufferedSuccessorKeepsOnlyOneNextTrack(route: AudioPlaybackRoute) async throws {
+        let factory = StreamingDriverFactory()
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
+        let observer = StreamingEngineObserver()
+        engine.delegate = observer
+        defer { engine.stop() }
+        engine.setPlaybackRoute(route)
+        let first = engine.play(trackID: "one", url: url, headers: [:])
+        engine.preloadNext(trackID: "two", url: url, headers: [:], crossfadeDuration: 0, replayGainDB: 0)
+        let original = try #require(factory.drivers.first)
+        #expect(original.queuedCount == 1)
+        #expect(await engine.seek(to: 3))
+        #expect(!original.wasStopped)
+        #expect(original.queuedCount == 1)
+        #expect(observer.ends.isEmpty)
+        original.finish(startingNext: true)
+        #expect(observer.ends.map(\.endedPlaybackToken) == [first])
+        let promoted = try #require(observer.ends.first?.promotedPlayback)
+        #expect(promoted.trackID == "two")
+        #expect(engine.play(trackID: "two", url: url, headers: [:]) == promoted.playbackToken)
+        #expect(factory.drivers.map(\.outputMode) == [.renderer])
+    }
+
+    @Test(arguments: [AudioPlaybackRoute.standard, .airPlay, .carPlay])
+    func rendererUsesTheNextTracksOwnGainBeforeBufferingIt(route: AudioPlaybackRoute) throws {
+        let factory = StreamingDriverFactory()
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
+        defer { engine.stop() }
+        engine.setPlaybackRoute(route)
+        engine.play(trackID: "one", url: url, headers: [:])
+        engine.applyReplayGain(dB: -2)
+        engine.preloadNext(trackID: "two", url: url, headers: [:], crossfadeDuration: 0, replayGainDB: -4)
+        let first = try #require(factory.drivers.first)
+        #expect(first.queuedCount == 0)
+        #expect(first.gainValue == -2)
+        first.finish()
+        engine.play(trackID: "two", url: url, headers: [:])
+        #expect(factory.drivers.last?.outputMode == .renderer)
+        #expect(factory.drivers.last?.gainValue == -4)
+    }
+
+    @Test func rendererQueuesOnceWhenPendingGainsBecomeEqual() throws {
+        let factory = StreamingDriverFactory()
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
+        defer { engine.stop() }
+        engine.play(trackID: "one", url: url, headers: [:])
+        let driver = try #require(factory.drivers.first)
+        engine.preloadNext(trackID: "two", url: url, headers: [:], crossfadeDuration: 0, replayGainDB: -4)
+        #expect(driver.queuedCount == 0)
+        for _ in 0..<2 {
+            engine.preloadNext(trackID: "two", url: url, headers: [:], crossfadeDuration: 0, replayGainDB: 0)
+        }
+        #expect(driver.queuedCount == 1)
+    }
+
+    @Test(arguments: [false, true])
+    func rendererPausesImmediatelyDuringAnUnconfirmedSeek(switchWhilePaused: Bool) async throws {
+        let factory = StreamingDriverFactory(renderSeek: false)
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
+        defer { engine.stop() }
+        if !switchWhilePaused { engine.setPlaybackRoute(.airPlay) }
+        engine.play(trackID: "one", url: url, headers: [:])
+        let driver = try #require(factory.drivers.first)
+        async let seek = engine.seek(to: 5)
+        try await waitUntil { driver.requestedSeek == 5 }
+        engine.pause()
+        if switchWhilePaused {
+            #expect(driver.muted)
+            engine.setPlaybackRoute(.airPlay)
+        }
+        #expect(driver.state == .paused)
+        let confirmed = await seek
+        #expect(!confirmed)
+        #expect(!driver.muted)
+        #expect(driver.state == .paused)
+    }
+
     @Test func airPlayUsesNativeQueueDespiteCrossfadeSetting() {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
-        engine.setAirPlayActive(true)
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
+        engine.setPlaybackRoute(.airPlay)
         engine.play(trackID: "one", url: url, headers: [:])
         defer { engine.stop() }
         engine.preloadNext(trackID: "two", url: url, headers: [:], crossfadeDuration: 2, replayGainDB: 0)
+        #expect(factory.drivers[0].outputMode == .renderer)
         #expect(factory.drivers[0].queuedCount == 1)
         #expect(factory.drivers.count == 1)
     }
 
     @Test func changingGainOrCrossfadeKeepsDecodedQueueAndAppliesGainAtHandoff() throws {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         let observer = StreamingEngineObserver()
         engine.delegate = observer
         engine.play(trackID: "one", url: url, headers: [:])
         defer { engine.stop() }
-        engine.preloadNext(trackID: "two", url: url, headers: [:], crossfadeDuration: 0, replayGainDB: -2)
+        engine.preloadNext(trackID: "two", url: url, headers: [:], crossfadeDuration: 0, replayGainDB: 0)
         engine.preloadNext(trackID: "two", url: url, headers: [:], crossfadeDuration: 2, replayGainDB: 3)
         let driver = factory.drivers[0]
         #expect(factory.drivers.count == 1)
@@ -279,7 +412,7 @@ struct AudioStreamingEngineTests {
 
     @Test func airPlayConvertsAnAudibleCrossfadeWithoutReopeningCurrentReader() async throws {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         let observer = StreamingEngineObserver()
         engine.delegate = observer
         engine.play(trackID: "one", url: url, headers: [:])
@@ -291,12 +424,13 @@ struct AudioStreamingEngineTests {
         let incoming = factory.drivers[1]
         incoming.setPosition(0.2, progresses: true)
         try await waitUntil { incoming.volume > 0 }
-        engine.setAirPlayActive(true)
+        engine.setPlaybackRoute(.airPlay)
         #expect(!current.wasStopped)
         #expect(current.volume == 1)
         #expect(current.queuedCount == 1)
         #expect(incoming.wasStopped)
-        engine.setAirPlayActive(false)
+        engine.setPlaybackRoute(.standard)
+        #expect(current.queuedCount == 1)
         current.finish(startingNext: true)
         let promoted = try #require(observer.ends.first?.promotedPlayback)
         #expect(promoted.trackID == "two")
@@ -307,7 +441,7 @@ struct AudioStreamingEngineTests {
     @Test(arguments: [false, true])
     func nextEntryStartingBeforePreviousFinishPreservesBothIdentities(paused: Bool) throws {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         let observer = StreamingEngineObserver()
         engine.delegate = observer
         let first = engine.play(trackID: "one", url: url, headers: [:])
@@ -339,7 +473,7 @@ struct AudioStreamingEngineTests {
     @Test(arguments: [false, true])
     func pauseRacingWithNativePromotionDoesNotSkipTheNextEntry(manualNext: Bool) throws {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         let observer = StreamingEngineObserver()
         engine.delegate = observer
         let first = engine.play(trackID: "one", url: url, headers: [:])
@@ -365,7 +499,7 @@ struct AudioStreamingEngineTests {
 
     @Test func syntheticSeekPositionDoesNotCountAsRenderedAudio() async {
         let factory = StreamingDriverFactory(renderSeek: false)
-        let engine = AudioStreamingEngine(seekTimeout: .milliseconds(150), driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(seekTimeout: .milliseconds(150), driverFactory: factory.make)
         let observer = StreamingEngineObserver()
         engine.delegate = observer
         let token = engine.play(trackID: "one", url: url, headers: [:])
@@ -376,9 +510,51 @@ struct AudioStreamingEngineTests {
         #expect(observer.errors == [token])
     }
 
+    @Test func pausingDuringRemoteSeekKeepsCorrectionMutedAndResumesAtTarget() async throws {
+        let factory = StreamingDriverFactory(renderSeek: false)
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
+        let stream = try #require(URL(string: "https://example.invalid/rest/stream.view?id=7&format=raw"))
+        engine.play(trackID: "one", url: stream, headers: [:])
+        defer { engine.stop() }
+        let driver = factory.drivers[0]
+        driver.duration = 179.41
+        let seek = Task { await engine.seek(to: 103.61) }
+        try await waitUntil { driver.requestedSeek == 103.61 }
+        engine.pause()
+        driver.setPosition(107.01, progresses: true)
+        try await waitUntil { abs((driver.requestedSeek ?? 0) - 100.21) < 0.1 }
+        #expect(driver.muted)
+        driver.setPosition(103.47, progresses: true)
+        #expect(await seek.value)
+        #expect(driver.state == .paused)
+        #expect(!driver.muted)
+        #expect(abs(engine.progress - 103.61) < 1)
+        engine.resume()
+        #expect(driver.state == .playing)
+        #expect(!driver.muted)
+    }
+
+    @Test func correctedFLACSeekStillRequiresDecodedAudioAndStopsOnReplacement() async throws {
+        let factory = StreamingDriverFactory(renderSeek: false)
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
+        let file = URL(fileURLWithPath: "/tmp/variable.flac")
+        engine.play(trackID: "one", url: file, headers: [:])
+        defer { engine.stop() }
+        let driver = factory.drivers[0]
+        let task = Task { await engine.seek(to: 5) }
+        try await waitUntil { driver.requestedSeek == 5 }
+        driver.setPosition(7, progresses: true)
+        try await waitUntil { (driver.requestedSeek ?? 5) < 4 }
+        #expect(driver.muted)
+        engine.play(trackID: "two", url: url, headers: [:])
+        #expect(await task.value == false)
+        #expect(factory.drivers[1].requestedSeek == nil)
+        #expect(!factory.drivers[1].muted)
+    }
+
     @Test func confirmedSeekPreservesPauseAndUserVolume() async {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         engine.volume = 0.4
         engine.play(trackID: "one", url: url, headers: [:])
         defer { engine.stop() }
@@ -392,7 +568,7 @@ struct AudioStreamingEngineTests {
 
     @Test func replacingItemCancelsSeekWithoutUnmutingReplacement() async throws {
         let factory = StreamingDriverFactory(renderSeek: false)
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         engine.play(trackID: "one", url: url, headers: [:])
         defer { engine.stop() }
         let task = Task { await engine.seek(to: 3) }
@@ -406,7 +582,7 @@ struct AudioStreamingEngineTests {
 
     @Test func cancellingDecodedQueueRestoresCurrentPositionAndPause() async throws {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         let observer = StreamingEngineObserver()
         engine.delegate = observer
         engine.play(trackID: "one", url: url, headers: [:])
@@ -417,6 +593,7 @@ struct AudioStreamingEngineTests {
         engine.pause()
         #expect(factory.drivers.count == 2)
         try await waitUntil { !factory.drivers[1].muted }
+        #expect(factory.drivers[1].outputMode == .renderer)
         #expect(factory.drivers[0].wasStopped)
         #expect(factory.drivers[1].state == .paused)
         #expect(engine.progress >= 2 && engine.progress < 2.5)
@@ -426,7 +603,7 @@ struct AudioStreamingEngineTests {
     @Test(arguments: [false, true])
     func crossfadeUsesTwoDecksAndReportsAlreadyHeardAudio(manualNext: Bool) async throws {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         let observer = StreamingEngineObserver()
         engine.delegate = observer
         engine.play(trackID: "one", url: url, headers: [:])
@@ -458,7 +635,7 @@ struct AudioStreamingEngineTests {
 
     @Test func pauseDuringCrossfadeRetainsTheUpcomingSongForResume() async throws {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         engine.play(trackID: "one", url: url, headers: [:])
         engine.setTrackDuration(10)
         defer { engine.stop() }

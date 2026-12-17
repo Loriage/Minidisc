@@ -1,3 +1,4 @@
+import AudioStreaming
 import Foundation
 
 /// Owns AudioStreaming's native sequential queue and an independent incoming crossfade deck.
@@ -46,7 +47,7 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
     }
 
     private let lock = NSRecursiveLock()
-    private let factory: @Sendable () -> any StreamingAudioDriver
+    private let factory: @Sendable (AudioPlayerOutputMode) -> any StreamingAudioDriver
     private let diagnostics: PlaybackDiagnostics?
     private weak var storedDelegate: (any AudioEngineDelegate)?
     private var active: Deck?
@@ -54,7 +55,7 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
     private var handoffToken: AudioEnginePlaybackToken?
     private var nextToken: UInt64 = 0
     private var shouldPlay = false
-    private var airPlay = false
+    private var route: AudioPlaybackRoute = .standard
     private var userVolume: Float = 1
     private var gainDB: Float = 0
     private var metadataDuration: Double = 0
@@ -68,7 +69,9 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
     private let seekTimeout: Duration
 
     init(diagnostics: PlaybackDiagnostics? = nil, seekTimeout: Duration = .seconds(8),
-         driverFactory: @escaping @Sendable () -> any StreamingAudioDriver = { AudioStreamingDriver() }) {
+         driverFactory: @escaping @Sendable (AudioPlayerOutputMode) -> any StreamingAudioDriver = {
+             AudioStreamingDriver(outputMode: $0)
+         }) {
         self.diagnostics = diagnostics
         self.factory = driverFactory
         self.seekTimeout = seekTimeout
@@ -122,8 +125,8 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
                     active.driver.applyGain(dB: prepared.item.gain)
                     active.driver.resume()
                 } else {
-                    // In 1.4.5, playNextInQueue only advances entries still in `upcoming`;
-                    // a decoded entry makes it a no-op. Manual Next must reopen its source
+                    // playNextInQueue only advances entries still in `upcoming`.
+                    // A decoded entry makes it a no-op. Manual Next must reopen its source
                     // on a fresh reader so the old clock, duration and callbacks cannot leak.
                     dispose(active)
                     self.active = makeDeck(prepared.item, volume: userVolume)
@@ -151,8 +154,11 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
     func pause() {
         lock.withLock {
             shouldPlay = false
-            // A seek may run silently to completion; it must preserve the newer Pause intent.
-            if !seeking { active?.driver.pause() }
+            if seeking {
+                stopSilentSeekOnAirPlay()
+            } else {
+                active?.driver.pause()
+            }
             if let preparation, preparation.deck != nil {
                 discardPreparation(reloadNativeQueue: false)
                 preparation.item.entryID = nil
@@ -267,7 +273,7 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
                      crossfadeDuration: Double, replayGainDB: Float) {
         lock.withLock {
             guard active != nil else { return }
-            let overlap = airPlay ? 0 : finite(crossfadeDuration)
+            let overlap = route == .airPlay ? 0 : finite(crossfadeDuration)
             if let preparation, preparation.item.trackID == trackID,
                preparation.item.url == url, preparation.item.headers == headers,
                preparation.queued || (preparation.overlap == 0) == (overlap == 0) {
@@ -276,6 +282,7 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
                 if !preparation.queued { preparation.overlap = overlap }
                 preparation.item.gain = replayGainDB
                 preparation.deck?.driver.applyGain(dB: replayGainDB)
+                submitNativeQueueIfReady()
                 return
             }
             discardPreparation(reloadNativeQueue: true)
@@ -287,19 +294,20 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
 
     func cancelPreload() { lock.withLock { discardPreparation(reloadNativeQueue: true) } }
 
-    func setAirPlayActive(_ active: Bool) {
+    func setPlaybackRoute(_ route: AudioPlaybackRoute) {
         lock.withLock {
-            guard airPlay != active else { return }
-            airPlay = active
-            if active, let preparation, preparation.overlap > 0 {
+            guard self.route != route else { return }
+            self.route = route
+            stopSilentSeekOnAirPlay()
+            if route == .airPlay, let preparation, preparation.overlap > 0 {
                 let item = preparation.item
                 discardPreparation(reloadNativeQueue: false)
                 item.entryID = nil
                 item.startedAt = nil
                 item.audibleDuration = 0
                 self.preparation = Preparation(item: item, overlap: 0)
-                submitNativeQueueIfReady()
             }
+            submitNativeQueueIfReady()
         }
     }
 
@@ -307,21 +315,28 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
     /// observations of decoded frames at the target while muted, never just `progress == target`.
     func seek(to seconds: Double) async -> Bool {
         guard seconds.isFinite, seconds >= 0 else { return false }
-        let request: (deck: Deck, generation: UInt64)? = lock.withLock {
-            guard let active else { return nil }
+        let request: (deck: Deck, generation: UInt64, canCorrectOffset: Bool)? = lock.withLock {
+            guard var active else { return nil }
             if active.item.entryID != nil, active.driver.duration > 0, !active.driver.isSeekable {
                 return nil
             }
-            let pending = preparation
-            discardPreparation(reloadNativeQueue: false) // flushQueueOnSeek removes native entries.
-            if let pending {
+            let needsSilentReader = route == .airPlay && active.driver.outputMode == .renderer
+                && (!shouldPlay || active.pendingEnd != nil)
+            // With flushQueueOnSeek disabled the reader requeues decoded entries itself.
+            // Only a new reader, an EOF restart or an overlap needs a fresh preparation.
+            if let pending = preparation, needsSilentReader || active.pendingEnd != nil || pending.deck != nil {
+                discardPreparation(reloadNativeQueue: false)
                 pending.item.entryID = nil
                 pending.item.startedAt = nil
                 pending.item.audibleDuration = 0
                 preparation = Preparation(item: pending.item, overlap: pending.overlap)
             }
+            let position = needsSilentReader ? progress : 0
             seekGeneration &+= 1
             seeking = true
+            if needsSilentReader {
+                active = reopenSilently(active, at: position)
+            }
             active.driver.muted = true
             active.ended = false
             if active.pendingEnd != nil {
@@ -329,12 +344,20 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
                 active.item.entryID = nil
                 active.driver.play(url: active.item.url, headers: active.item.headers)
             }
-            return (active, seekGeneration)
+            let url = active.item.url
+            // Subsonic stream endpoints have no file extension. Only retry after
+            // observing an actual miss on a seekable item with a known duration.
+            let remote = url.scheme?.lowercased() == "https" || url.scheme?.lowercased() == "http"
+            return (active, seekGeneration, remote || (url.isFileURL && url.pathExtension.lowercased() == "flac"))
         }
         guard let request else { return false }
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: seekTimeout)
         var issued = false
+        var target = seconds
+        var corrections = 0
+        var evaluatedOffset = false
+        var firstObservedPosition: Double?
         var issuedDuration = 0.0
         var previous: (position: Double, frames: Int)?
         var succeeded = false
@@ -346,9 +369,12 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
                 // A just-created AudioPlayer reports seekable before it has an entry. Wait for
                 // didStart and a parsed duration, including seeks during cold restoration.
                 if !issued, request.deck.item.entryID != nil, driver.isSeekable {
-                    issuedDuration = driver.duration
-                    driver.resume()
-                    driver.seek(to: seconds)
+                    if corrections == 0 {
+                        issuedDuration = driver.duration
+                        driver.resume()
+                    }
+                    driver.seek(to: target)
+                    evaluatedOffset = false
                     issued = true
                 }
                 guard issued else { return (seconds, 0, nil) }
@@ -361,15 +387,31 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
                 succeeded = true
                 break
             }
-            // A pending request returns exactly `seconds`; an old frame counter paired with
+            // A pending request returns exactly its target; an old frame counter paired with
             // that synthetic position must never unmute a failed or unprocessed seek.
-            if position.isFinite, abs(position - seconds) < 1,
-               abs(position - seconds) > 0.000_001, frames > 0 {
+            if position.isFinite, abs(position - target) > 0.000_001, frames > 0 {
                 if let previous, frames > previous.frames, position > previous.position {
-                    succeeded = true
-                    break
+                    if firstObservedPosition == nil { firstObservedPosition = previous.position }
+                    let error = seconds - previous.position
+                    if abs(position - seconds) < 1, abs(error) < 1 {
+                        succeeded = true
+                        break
+                    }
+                    // A proportional byte seek in a VBR FLAC can miss by several seconds.
+                    // Evaluate only the first advancing pair per attempt. Subsequent
+                    // progress is playback time, not an offset to compensate over HTTP.
+                    let adjusted = target + error
+                    if !evaluatedOffset, request.canCorrectOffset, end == nil, corrections < 3,
+                       issuedDuration.isFinite, seconds > 0, seconds < issuedDuration,
+                       abs(error) >= 1, abs(position - seconds) >= 1,
+                       adjusted > 0, adjusted < issuedDuration {
+                        target = adjusted
+                        corrections += 1
+                        issued = false
+                    }
+                    evaluatedOffset = true
                 }
-                previous = (position, frames)
+                previous = issued ? (position, frames) : nil
             } else { previous = nil }
             do { try await Task.sleep(for: .milliseconds(15)) } catch { break }
         }
@@ -377,6 +419,11 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
             guard active === request.deck, seekGeneration == request.generation else { return false }
             seeking = false
             let driver = request.deck.driver
+            if (corrections > 0 || !succeeded), !Task.isCancelled {
+                diagnostics?.record(.seekObservation(item: request.deck.item.token, target: seconds,
+                    firstPosition: firstObservedPosition, position: driver.position,
+                    corrections: corrections, confirmed: succeeded))
+            }
             if succeeded && !Task.isCancelled {
                 request.deck.lastPosition = request.deck.pendingEnd ?? finite(driver.position)
                 if !shouldPlay { driver.pause() }
@@ -403,6 +450,15 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
         }
     }
 
+    // A speaker may ignore the renderer's mute, even if the seek began on another output.
+    private func stopSilentSeekOnAirPlay() {
+        guard !shouldPlay, seeking, route == .airPlay,
+              let active, active.driver.outputMode == .renderer else { return }
+        invalidateSeek()
+        active.driver.pause()
+        active.driver.muted = false
+    }
+
     private func invalidateSeek() {
         restorationTask?.cancel()
         restorationTask = nil
@@ -416,8 +472,11 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
         return Item(token: .init(rawValue: nextToken), trackID: trackID, url: url, headers: headers, gain: gain)
     }
 
-    private func makeDeck(_ item: Item, volume: Float) -> Deck {
-        let deck = Deck(driver: factory(), item: item)
+    private func makeDeck(_ item: Item, volume: Float, silent: Bool = false) -> Deck {
+        // The renderer adapts to route changes itself, including for live radio.
+        // AirPlay speakers can ignore its mute and volume during a silent restore.
+        let mode: AudioPlayerOutputMode = route == .airPlay && (silent || volume == 0) ? .remoteIO : .renderer
+        let deck = Deck(driver: factory(mode), item: item)
         let id = deck.id
         deck.driver.volume = volume
         deck.driver.applyGain(dB: item.gain)
@@ -434,8 +493,24 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
         guard let active, active.item.entryID != nil, !seeking, !restoring,
               !active.ended, active.pendingEnd == nil,
               let preparation, preparation.overlap == 0, !preparation.queued else { return }
+        // After a silent AirPlay restore, start the next track on the renderer.
+        if route == .airPlay && active.driver.outputMode == .remoteIO { return }
+        // The EQ sits before the renderer. By the audible handoff a queued successor
+        // would already be buffered with the outgoing track's gain.
+        if active.driver.outputMode == .renderer && active.item.gain != preparation.item.gain { return }
         preparation.queued = true
         active.driver.queue(url: preparation.item.url, headers: preparation.item.headers)
+    }
+
+    private func reopenSilently(_ old: Deck, at position: Double) -> Deck {
+        dispose(old)
+        old.item.entryID = nil
+        let replacement = makeDeck(old.item, volume: userVolume, silent: true)
+        replacement.lastPosition = position
+        replacement.driver.muted = true
+        active = replacement
+        replacement.driver.play(url: replacement.item.url, headers: replacement.item.headers)
+        return replacement
     }
 
     private func discardPreparation(reloadNativeQueue: Bool) {
@@ -445,19 +520,13 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
         active?.driver.volume = userVolume
         guard reloadNativeQueue, preparation.queued, let old = active, !old.ended else { return }
 
-        // 1.4.5's removeFromQueue only removes entries still in `upcoming`, not already-decoded
-        // entries. Recreate at the confirmed position rather than risk playing a cancelled song.
+        // removeFromQueue only removes entries still in `upcoming`.
+        // Recreate at the confirmed position to avoid playing a cancelled, already decoded song.
         // This can briefly buffer when editing an already-preloaded queue.
         let position = finite(old.driver.position)
         invalidateSeek()
-        dispose(old)
-        old.item.entryID = nil
-        let replacement = makeDeck(old.item, volume: userVolume)
-        replacement.lastPosition = position
-        replacement.driver.muted = true
-        active = replacement
         restoring = true
-        replacement.driver.play(url: replacement.item.url, headers: replacement.item.headers)
+        let replacement = reopenSilently(old, at: position)
         report(.buffering, deck: replacement)
         restorationTask = Task { [weak self] in
             guard let self else { return }
@@ -595,7 +664,7 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
                     position: active.lastPosition, duration: duration,
                     renderedFrames: active.driver.renderedFrames, intended: shouldPlay,
                     seeking: seeking || restoring, queued: preparation?.queued == true,
-                    overlapping: preparation?.deck != nil, airPlay: airPlay
+                    overlapping: preparation?.deck != nil, route: route, outputMode: active.driver.outputMode
                 )))
                 if let (finding, elapsed) = health.observe(token: active.item.token,
                     position: active.lastPosition, intended: shouldPlay && !seeking && !restoring,
@@ -604,7 +673,7 @@ nonisolated final class AudioStreamingEngine: AudioEngine, @unchecked Sendable {
                 }
             }
             guard shouldPlay, !seeking, !restoring, !active.ended,
-                  let preparation, preparation.overlap > 0, !airPlay else { return }
+                  let preparation, preparation.overlap > 0, route != .airPlay else { return }
             let remaining = duration - active.lastPosition
             guard duration > 2 * preparation.overlap, remaining > 0 else { return }
             if preparation.deck == nil, remaining <= preparation.overlap {

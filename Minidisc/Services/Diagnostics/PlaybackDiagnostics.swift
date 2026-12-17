@@ -250,6 +250,8 @@ nonisolated final class PlaybackDiagnostics: Sendable {
         case nowPlayingRequested(AudioEnginePlaybackToken)
         case sourceRequest(AudioEnginePlaybackToken, PlaybackRequestDiagnostics)
         case seekRequested(item: AudioEnginePlaybackToken?, target: Double, position: Double)
+        case seekObservation(item: AudioEnginePlaybackToken, target: Double, firstPosition: Double?,
+                             position: Double, corrections: Int, confirmed: Bool)
         case seekCompleted(item: AudioEnginePlaybackToken?, target: Double, position: Double, succeeded: Bool, stale: Bool)
         case seekBuffer(started: Bool, seconds: Double)
         case serverProbeStarted(request: UInt64)
@@ -272,8 +274,16 @@ nonisolated final class PlaybackDiagnostics: Sendable {
         let sequence: Int
         let elapsed: TimeInterval
         var lastElapsed: TimeInterval
+        var lastDate = Date()
         var repetitions: Int = 1
         let event: Event
+    }
+
+    /// Only the sanitized entry is used in checkpoints and shared reports.
+    private struct Incident: Sendable {
+        var entry: Entry
+        let media: Preview.Media?
+        let source: SourceKind?
     }
 
     private struct State: Sendable {
@@ -282,7 +292,9 @@ nonisolated final class PlaybackDiagnostics: Sendable {
         var entries: [Entry]
         var received = 0
         var evicted = 0
-        var incidents: [Entry] = []
+        var incidents: [Incident] = []
+        var activeMedia: Preview.Media?
+        var activeRequest: PlaybackRequestDiagnostics?
         var lastActiveSnapshot: Entry?
         var experience = PlaybackExperienceMetrics()
         var homeReadyTimes: [TimeInterval] = []
@@ -292,6 +304,24 @@ nonisolated final class PlaybackDiagnostics: Sendable {
         var context: [String: Entry] = [:]
         var capsules: [Capsule] = []
         var capturedIncidents: [String: TimeInterval] = [:]
+
+        func incidentMedia(for event: Event) -> Preview.Media? {
+            guard case .activeItem(let active, _) = context["item"]?.event else { return nil }
+            // A late callback or a failed preload must never be attributed to the new song.
+            switch event {
+            case .engineFailure(_, let token), .health(let token, _, _), .boundaryFailed(let token, _):
+                return token == active ? activeMedia : nil
+            case .streamProbe(let token, _), .seekCompleted(let token, _, _, _, _),
+                 .operationFailed(let token, _), .audioSession(.resetReceived(let token)):
+                return token == active ? activeMedia : nil
+            case .engineSnapshot(let snapshot):
+                return snapshot.token == active ? activeMedia : nil
+            case .playbackStateChanged, .engineStateChanged, .audioSession, .networkRecovery, .cache:
+                return activeMedia
+            default:
+                return nil
+            }
+        }
     }
 
     private struct Capsule: Sendable {
@@ -320,7 +350,7 @@ nonisolated final class PlaybackDiagnostics: Sendable {
         } else { archive = nil }
     }
 
-    func record(_ event: Event) {
+    func record(_ event: Event, media: Preview.Media? = nil, request: PlaybackRequestDiagnostics? = nil) {
         let event = Self.redacted(event)
         let now = ProcessInfo.processInfo.systemUptime
         state.withLock { state in
@@ -368,9 +398,20 @@ nonisolated final class PlaybackDiagnostics: Sendable {
             case .streamingEngineSnapshot:
                 state.lastActiveSnapshot = entry
                 state.engineName = "AudioStreaming"
-            case .command(.stop), .command(.play), .command(.playRadio), .connectionRemoved:
+            case .command(.stop), .command(.play), .command(.playRadio), .connectionRemoved, .playbackStateChanged(.idle):
                 state.lastActiveSnapshot = nil
+                state.context["item"] = nil
+                state.activeMedia = nil
+                state.activeRequest = nil
             case .activeItem(let token, _):
+                state.activeMedia = media
+                // AVPlayer can report a request before promotion. AudioStreaming uses the
+                // sanitized request supplied with the active source by PlayerService.
+                if case .sourceRequest(_, let observed) = state.context["request-\(token.rawValue)"]?.event {
+                    state.activeRequest = observed
+                } else {
+                    state.activeRequest = request
+                }
                 if let observation = state.lastActiveSnapshot,
                    case .streamingEngineSnapshot(let snapshot) = observation.event, snapshot.token != token {
                     state.lastActiveSnapshot = nil
@@ -379,14 +420,25 @@ nonisolated final class PlaybackDiagnostics: Sendable {
                    case .engineSnapshot(let snapshot) = observation.event, snapshot.token != token {
                     state.lastActiveSnapshot = nil
                 }
+            case .sourceRequest(let token, let observed):
+                if case .activeItem(let active, _) = state.context["item"]?.event, active == token {
+                    state.activeRequest = observed
+                }
             default: break
             }
-            if Self.severity(event) != "INFO" {
-                if let last = state.incidents.last, last.event == event {
-                    state.incidents[state.incidents.count - 1].repetitions += 1
-                    state.incidents[state.incidents.count - 1].lastElapsed = elapsed
+            if isIncident {
+                let active = state.incidentMedia(for: event)
+                let context = media ?? active
+                var source: SourceKind?
+                if let active, active == context, case .activeItem(_, let kind) = state.context["item"]?.event {
+                    source = kind
+                }
+                if let last = state.incidents.last, last.entry.event == event, last.media == context, last.source == source {
+                    state.incidents[state.incidents.count - 1].entry.repetitions += 1
+                    state.incidents[state.incidents.count - 1].entry.lastElapsed = elapsed
+                    state.incidents[state.incidents.count - 1].entry.lastDate = entry.lastDate
                 } else {
-                    state.incidents.append(entry)
+                    state.incidents.append(Incident(entry: entry, media: context, source: source))
                 }
                 if state.incidents.count > 20 { state.incidents.removeFirst() }
             }
@@ -425,7 +477,7 @@ nonisolated final class PlaybackDiagnostics: Sendable {
         var capsules = value.capsules
         let context = ["=== LAST RECORDED CONTEXT ==="] + value.context.values.sorted { $0.sequence < $1.sequence }.map(Self.describeEntry)
             + ["=== LAST ENGINE OBSERVATION ===", value.lastActiveSnapshot.map(Self.describeEntry) ?? "unavailable"]
-            + ["=== RECENT INCIDENTS ==="] + value.incidents.map(Self.describeEntry)
+            + ["=== RECENT INCIDENTS ==="] + value.incidents.map { Self.describeEntry($0.entry) }
         func render() -> String {
             (context + Self.describeCapsules(capsules)
                 + ["=== RETAINED TIMELINE ===", "received=\(value.received) evicted-events=\(value.evicted) archived-rows=\(rows.count)"]
@@ -488,6 +540,47 @@ nonisolated final class PlaybackDiagnostics: Sendable {
         }
     }
 
+    /// Only read the current session's bounded incident list. The timeline and previous
+    /// launches are for the full report and may require several MiB of synchronous disk I/O.
+    func preview() -> Preview {
+        let (snapshot, item, request, incidents) = state.withLock {
+            ($0.lastActiveSnapshot?.event, $0.context["item"]?.event, $0.activeRequest, $0.incidents)
+        }
+        var source: SourceKind?
+        if case .activeItem(_, let kind) = item { source = kind }
+        var issues: [Preview.Issue] = []
+        for incident in incidents.reversed() {
+            let entry = incident.entry
+            // A failure can also trigger matching engine and player state notifications.
+            // Prefer the cause, but keep a standalone error if no cause was recorded.
+            switch entry.event {
+            case .engineStateChanged(.error), .playbackStateChanged(.error):
+                if incidents.contains(where: { other in
+                    guard other.media == incident.media,
+                          abs(other.entry.lastElapsed - entry.lastElapsed) < 2 else { return false }
+                    switch other.entry.event {
+                    case .engineFailure, .operationFailed, .boundaryFailed: return true
+                    default: return false
+                    }
+                }) { continue }
+            default: break
+            }
+            guard let problem = Preview.Problem(entry.event) else { continue }
+            if let index = issues.firstIndex(where: {
+                $0.problem == problem && $0.media == incident.media && $0.source == incident.source
+            }) {
+                issues[index].count += entry.repetitions
+            } else if issues.count < 5 {
+                issues.append(.init(id: entry.sequence, date: entry.lastDate,
+                                    problem: problem, media: incident.media, source: incident.source,
+                                    detail: Preview.Issue.detail(for: entry.event), latestEvent: Self.describeEntry(entry),
+                                    count: entry.repetitions,
+                                    isError: Self.severity(entry.event) == "ERROR"))
+            }
+        }
+        return Preview(snapshot: snapshot, source: source, request: request, issues: issues)
+    }
+
     func makeReport(context: ReportContext) -> String {
         let value = state.withLock { $0 }
         let now = max(0, ProcessInfo.processInfo.systemUptime - value.startedUptime)
@@ -542,7 +635,7 @@ nonisolated final class PlaybackDiagnostics: Sendable {
             lines.append("No active engine observation available for the latest playback request.")
         }
         lines += ["", "=== RECENT INCIDENTS (up to 20, retained separately) ==="]
-        lines += value.incidents.isEmpty ? ["No warning/error events recorded."] : value.incidents.map(Self.describeEntry)
+        lines += value.incidents.isEmpty ? ["No warning/error events recorded."] : value.incidents.map { Self.describeEntry($0.entry) }
         lines += Self.describeCapsules(value.capsules)
         lines += [
             "", "=== SESSION METRICS ===",
@@ -553,7 +646,7 @@ nonisolated final class PlaybackDiagnostics: Sendable {
             "Now Playing is a client announcement, not confirmation of sound. Media-clock progress does not prove that the AirPlay receiver produced sound.",
             "Requested format is not the decoded format. serverDefault means no format override; it does not guarantee an untranscoded response.",
             "Access counters belong to the latest AVFoundation access-log event, not the entire session. Unavailable counters are not zero. A zero preferred buffer/peak bitrate lets AVFoundation choose.",
-            "Samples are recorded every 5s while waiting/paused with play intent, otherwise every 15s. Lifecycle events are recorded immediately. Consecutive identical events are grouped.",
+            "AudioStreaming samples every second while running. AVPlayer samples every 5s while waiting/paused with play intent, otherwise every 15s. Consecutive identical events are grouped.",
             "Automatic health observations flag a motionless clock after 10s, or a pending native hand-off after 3s. Sampling gaps reset detection; suspension is not diagnosed as a stall.",
             "HTTP checks are separate, bounded diagnostic requests, not measurements of AVPlayer's own connection. They run only during recovery, at most once per five minutes.",
             "Privacy: song metadata, full URLs, credentials, header names/values, response bodies and route names are excluded.",
@@ -617,7 +710,7 @@ nonisolated final class PlaybackDiagnostics: Sendable {
         case .streamProbe, .streamProbeStarted: "HTTP-PROBE"
         case .engineSnapshot, .streamingEngineSnapshot, .engineFailure, .engineStateChanged: "ENGINE"
         case .sourceRequest, .sourcePrepared, .activeItem: "SOURCE"
-        case .seekRequested, .seekCompleted, .seekBuffer: "SEEK"
+        case .seekRequested, .seekObservation, .seekCompleted, .seekBuffer: "SEEK"
         case .serverProbeStarted, .serverProbeCompleted, .nowPlayingRequested: "SERVER"
         case .networkRecovery, .recoveryScheduled: "RECOVERY"
         case .networkPathChanged, .connectionChanged, .connectionRemoved: "NETWORK"
@@ -703,6 +796,8 @@ nonisolated final class PlaybackDiagnostics: Sendable {
             "request item=\(token.rawValue) \(request.description)"
         case .seekRequested(let token, let target, let position):
             "seek-requested item=\(token.map { String($0.rawValue) } ?? "none") target=\(seconds(target))s before=\(seconds(position))s"
+        case .seekObservation(let token, let target, let first, let position, let corrections, let confirmed):
+            "seek-observation item=\(token.rawValue) target=\(seconds(target))s first-rendered=\(seconds(first))s driver-position=\(seconds(position))s corrections=\(corrections) confirmed=\(confirmed)"
         case .seekCompleted(let token, let target, let position, let succeeded, let stale):
             "seek-completed item=\(token.map { String($0.rawValue) } ?? "none") target=\(seconds(target))s landed=\(seconds(position))s success=\(succeeded) stale=\(stale)"
         case .seekBuffer(let started, let duration):

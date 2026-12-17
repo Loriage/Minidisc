@@ -1,3 +1,4 @@
+import AudioStreaming
 import AVFoundation
 import Foundation
 import Synchronization
@@ -14,8 +15,9 @@ struct AutonomousPlaybackDiagnosticsTests {
         diagnostics.record(.streamingEngineSnapshot(.init(
             token: .init(rawValue: 1), state: .buffering, position: 0, duration: 174,
             renderedFrames: 0, intended: true, seeking: false, queued: false,
-            overlapping: false, airPlay: false
+            overlapping: false, route: .carPlay, outputMode: .renderer
         )))
+        #expect(report(diagnostics).contains("route=carPlay output=renderer"))
         // Discarding the active observation for a new song must not forget the engine type.
         diagnostics.record(.command(.play(queueCount: 2, startIndex: 1)))
         let output = report(diagnostics)

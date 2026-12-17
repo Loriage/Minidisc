@@ -195,6 +195,46 @@ final class MinidiscUXVerificationTests: XCTestCase {
         try tap(app.buttons["Standard (600 px)"].firstMatch, named: "artwork-quality-standard")
     }
 
+    func testPlaybackDiagnosticsSummary() throws {
+        app.launchArguments = ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-minidisc.localMusicEnabled", "YES"]
+        app.launch()
+        try tap(app.buttons["Réglages"], named: "diagnostics-settings")
+        try tap(app.buttons["Application"], named: "diagnostics-application")
+        try tap(app.buttons["Diagnostic de lecture"], named: "diagnostics-open")
+        try require(app.staticTexts["Incidents récents"])
+        try tap(app.buttons["Actualiser"], named: "diagnostics-refresh")
+        let export = app.buttons["Partager le diagnostic"]
+        try require(export)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "CURRENT CONTEXT")).firstMatch.exists)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "diagnostics-summary"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        try tap(app.buttons["Rapport texte"], named: "diagnostics-show-text")
+        let report = app.textViews["diagnostics.report.text"]
+        try require(report)
+        let text = try XCTUnwrap(report.value as? String)
+        XCTAssertTrue(text.contains("=== CURRENT CONTEXT ==="))
+        XCTAssertTrue(text.contains("=== TIMELINE"))
+        try require(app.buttons["Rechercher"])
+        try require(export)
+        let reportScreenshot = XCTAttachment(screenshot: app.screenshot())
+        reportScreenshot.name = "diagnostics-report"
+        reportScreenshot.lifetime = .keepAlways
+        add(reportScreenshot)
+        try tap(app.buttons["Copier le rapport"], named: "diagnostics-copy")
+        try require(app.buttons["Rapport copié"])
+        try tap(app.buttons["Rechercher"], named: "diagnostics-search")
+        try require(app.searchFields.firstMatch)
+        app.searchFields.firstMatch.typeText("TIMELINE")
+        try tap(app.buttons["Résumé"], named: "diagnostics-show-summary")
+        try require(app.staticTexts["Incidents récents"])
+        XCTAssertFalse(report.exists)
+        if !export.isHittable { app.swipeUp() }
+        try tap(export, named: "diagnostics-share")
+        try require(app.otherElements["ActivityListView"].firstMatch)
+    }
+
     func testFixtureSiriSettings() async throws {
         try await launchFixtureApp()
         try tap(app.buttons["Réglages"], named: "siri-settings")

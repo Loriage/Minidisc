@@ -332,29 +332,20 @@ final class AppContainer {
               crossfade: crossfadeSettings.config, replayGain: replayGainSettings.config)
     }
 
-    func makePlaybackDiagnosticsReport() -> String {
+    var playbackDiagnosticsContext: PlaybackDiagnostics.ReportContext {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
-        return playbackDiagnostics.makeReport(
-            context: PlaybackDiagnostics.ReportContext(
-                appVersion: version,
-                appBuild: build,
-                operatingSystem: ProcessInfo.processInfo.operatingSystemVersionString,
-                playbackStatus: PlaybackDiagnostics.PlaybackStatus(playerState.playbackState),
-                isPlaybackAvailable: playerState.isPlaybackAvailable,
-                networkPath: PlaybackDiagnostics.NetworkPath(serverState.networkPathEvent),
-                connectionVersion: serverState.activeConnectionVersion,
-                settings: PlaybackDiagnosticSettings(
-                    wifiQuality: streamSettings.wifiQuality, cellularQuality: streamSettings.cellularQuality,
-                    selectedQuality: streamSettings.currentQuality, offlineMode: serverState.isOfflineModeEnabled,
-                    cacheFormat: cacheSettings.cacheFormat, cacheOverCellular: cacheSettings.cacheOverCellular,
-                    cacheCapacityMB: cacheSettings.capacityMegabytes, offlineFavorites: cacheSettings.keepFavoritesOffline,
-                    crossfade: crossfadeSettings.config, replayGain: replayGainSettings.config
-                ),
-                queueCount: playerState.queue.count, queueIndex: playerState.currentIndex,
-                position: playerState.position, duration: playerState.duration, waitingReason: playerState.waitingReason,
-                lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState
-            )
+        return .init(
+            appVersion: version, appBuild: build,
+            operatingSystem: ProcessInfo.processInfo.operatingSystemVersionString,
+            playbackStatus: .init(playerState.playbackState),
+            isPlaybackAvailable: playerState.isPlaybackAvailable,
+            networkPath: .init(serverState.networkPathEvent),
+            connectionVersion: serverState.activeConnectionVersion,
+            settings: diagnosticSettings,
+            queueCount: playerState.queue.count, queueIndex: playerState.currentIndex,
+            position: playerState.position, duration: playerState.duration, waitingReason: playerState.waitingReason,
+            lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled, thermalState: ProcessInfo.processInfo.thermalState
         )
     }
 

@@ -6,25 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Loriage/AudioStreaming",
       "state" : {
-        "revision" : "e92f3e8f9fd93803ac18e8f4d81cb54edba836d4"
-      }
-    },
-    {
-      "identity" : "ogg-binary-xcframework",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/sbooth/ogg-binary-xcframework",
-      "state" : {
-        "revision" : "c0e822e18738ad913864e98d9614927ac1e9337c",
-        "version" : "0.1.2"
-      }
-    },
-    {
-      "identity" : "opus-binary-xcframework",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/sbooth/opus-binary-xcframework",
-      "state" : {
-        "revision" : "8e23828b9d88f0ff1ff2d7c4bcb65739a4bdeff8",
-        "version" : "0.3.0"
+        "revision" : "2a0ddae936df36f8cbf45a75404c1bed1c39ac47",
+        "version" : "26.12.1"
       }
     },
     {
@@ -34,15 +17,6 @@
       "state" : {
         "revision" : "d3e7b5fbee546a39108b48b6ed933dfd4ab41359",
         "version" : "0.8.2"
-      }
-    },
-    {
-      "identity" : "vorbis-binary-xcframework",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/sbooth/vorbis-binary-xcframework",
-      "state" : {
-        "revision" : "842020eabcebe410e698c68545d6597b2d232e51",
-        "version" : "0.1.2"
       }
     }
   ],

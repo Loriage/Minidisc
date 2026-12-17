@@ -11,6 +11,7 @@ nonisolated enum StreamingDriverEvent: Sendable {
 
 /// Narrow boundary for testing transport races without replacing the orchestration service.
 nonisolated protocol StreamingAudioDriver: AnyObject, Sendable {
+    var outputMode: AudioPlayerOutputMode { get }
     var onEvent: (@Sendable (StreamingDriverEvent) -> Void)? { get set }
     var state: AudioEngineState { get }
     var position: Double { get }
@@ -37,14 +38,16 @@ nonisolated final class AudioStreamingDriver: StreamingAudioDriver, AudioPlayerD
     private var callback: (@Sendable (StreamingDriverEvent) -> Void)?
     private var identities: [(AudioEntryId, UUID)] = []
 
-    init() {
+    init(outputMode: AudioPlayerOutputMode) {
         player = AudioPlayer(configuration: AudioPlayerConfiguration(
-            flushQueueOnSeek: true,
+            // Keep the native successor even if the renderer has decoded it ahead of playback.
+            flushQueueOnSeek: false,
             bufferSizeInSeconds: 20,
             secondsRequiredToStartPlaying: 0.5,
             gracePeriodAfterSeekInSeconds: 0.5,
             secondsRequiredToStartPlayingAfterBufferUnderrun: 1,
-            enableLogs: false
+            enableLogs: false,
+            outputMode: outputMode
         ))
         player.loopMode = .off // Repeat belongs to PlayerService, including authenticated URLs.
         player.attach(node: gain)
@@ -56,6 +59,8 @@ nonisolated final class AudioStreamingDriver: StreamingAudioDriver, AudioPlayerD
         set { callbackLock.withLock { callback = newValue } }
     }
 
+    // AudioStreaming falls back to RemoteIO if iOS cannot create the renderer.
+    var outputMode: AudioPlayerOutputMode { player.outputMode }
     var state: AudioEngineState { Self.engineState(player.state) }
     var position: Double { player.progress }
     var duration: Double { player.duration }

@@ -1,3 +1,4 @@
+import AudioStreaming
 import AVFoundation
 import Foundation
 import SwiftData
@@ -92,7 +93,8 @@ private nonisolated final class RecoveryTestEngine: AudioEngine, Sendable {
     func applyReplayGain(dB: Float) {}
     var airPlayActive: Bool { storage.withLock { $0.airPlayActive } }
     var cancelledPreloads: Int { storage.withLock { $0.cancelledPreloads } }
-    func setAirPlayActive(_ active: Bool) {
+    func setPlaybackRoute(_ route: AudioPlaybackRoute) {
+        let active = route == .airPlay
         storage.withLock {
             if $0.airPlayActive != active { $0.cancelledPreloads += 1 }
             $0.airPlayActive = active
@@ -171,7 +173,10 @@ private actor RecoveryTestResolver: MediaResolverProtocol {
         if let local = await localSource(songId: songId, serverId: serverId) { return local }
         return .stream(URL(string: transcoded ? "https://playback.invalid/stream?format=mp3&maxBitRate=192" : "https://playback.invalid/stream")!, customHeaders: [:])
     }
-    func resolveRadio(_ station: InternetRadioStation) async throws -> MediaSource { throw MinidiscError.notImplemented }
+    func resolveRadio(_ station: InternetRadioStation) async throws -> MediaSource {
+        guard let url = URL(string: station.streamUrl), url.isFileURL else { throw MinidiscError.notImplemented }
+        return .liveStream(url, customHeaders: [:], stationId: station.id)
+    }
     func availability(songId: String, serverId: UUID) async -> MediaAvailability {
         availabilityCalls += 1
         if blockAvailability {
@@ -427,7 +432,7 @@ struct PreloadContinuityIntegrationTests {
     @Test(arguments: ["network-remote", "network-local", "replayGain", "crossfade", "airPlay"])
     func preparedNativeQueueKeepsItsReader(change: String) async throws {
         let factory = StreamingDriverFactory()
-        let engine = AudioStreamingEngine(driverFactory: { factory.make() })
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
         let h = try RecoveryHarness(startupGrace: .seconds(30), engineOverride: engine)
         defer { engine.stop() }
         if change == "network-local" { await h.resolver.useDownloadedSource() }
@@ -714,6 +719,83 @@ struct PlayerRecoveryIntegrationTests {
         await h.player.stop()
     }
 
+    enum ResumeScenario: CaseIterable, Sendable {
+        case backwardSeek, recoveredBeforeRetry, stalled
+    }
+
+    @Test(arguments: ResumeScenario.allCases)
+    func cachedResumeAfterPathChangeDistinguishesBackwardSeekFromStall(scenario: ResumeScenario) async throws {
+        let h = try RecoveryHarness(startupGrace: .milliseconds(500))
+        try await h.play(["a"])
+        try await h.waitUntil { h.report.contains("engine state=buffering") }
+        _ = await h.engine.seek(to: 109)
+        h.state.position = 109
+        await h.player.handleEngineState(.playing, playbackToken: h.engine.token)
+        await h.player.pause()
+        await h.player.handleNetworkPathChanged(NetworkPathEvent(
+            generation: 1,
+            descriptor: NetworkPathDescriptor(
+                isOnline: true, isExpensive: true, isConstrained: false,
+                supportsDNS: true, supportsIPv4: true, supportsIPv6: true,
+                interfaces: [.cellular], gateways: []
+            )
+        ))
+        await h.resolver.useCachedSource()
+        await h.player.resume()
+        try await h.waitUntil {
+            h.report.components(separatedBy: "engine state=buffering").count >= 3
+        }
+        await h.player.handleEngineState(.playing, playbackToken: h.engine.token)
+        try #require(h.engine.sourceURL?.lastPathComponent == "recovery-test-cache.m4a")
+        try #require(h.engine.progress == 109)
+
+        switch scenario {
+        case .backwardSeek:
+            // The restore validation is still comparing progress against 109 seconds.
+            await h.player.seek(to: 48.35)
+            try #require(abs(h.engine.progress - 48.35) < 0.01)
+            h.engine.startAdvancing()
+            // Cover both the validation delay and the subsequent retry window.
+            try await Task.sleep(for: .milliseconds(750))
+            #expect(h.engine.progress > 48.85)
+            #expect(h.engine.playCount == 2)
+            #expect(h.state.currentTrack?.id == "a")
+            #expect(h.state.playbackState == .playing)
+            #expect(h.report.contains("progress-validated path=1"))
+            #expect(!h.report.contains("progress-stalled path=1"))
+            #expect(!h.report.contains("item-rebuilt"))
+        case .recoveredBeforeRetry:
+            try await h.waitUntil { h.report.contains("progress-stalled path=1") }
+            h.engine.startAdvancing()
+            try await h.waitUntil { h.report.contains("progress-validated path=1") }
+            #expect(h.engine.playCount == 2)
+            #expect(!h.report.contains("item-rebuilt"))
+        case .stalled:
+            await h.player.seek(to: 48.35)
+            try await h.waitUntil { h.report.contains("progress-stalled path=1") }
+            try await h.waitUntil { h.engine.playCount == 3 }
+        }
+        await h.player.stop()
+    }
+
+    @Test func manualSeekBeforeFirstPlayingCallbackSupersedesSavedPosition() async throws {
+        let h = try RecoveryHarness(startupGrace: .seconds(3))
+        try await h.play(["a"])
+        try await h.waitUntil { h.report.contains("engine state=buffering") }
+        h.state.position = 109
+        h.engine.stop()
+        await h.player.resume()
+        try await h.waitUntil {
+            h.report.components(separatedBy: "engine state=buffering").count >= 3
+        }
+        try #require(h.engine.volume == 0)
+        await h.player.seek(to: 48.35)
+        await h.player.handleEngineState(.playing, playbackToken: h.engine.token)
+        #expect(abs(h.engine.progress - 48.35) < 0.01)
+        #expect(h.engine.volume > 0)
+        await h.player.stop()
+    }
+
     @Test(arguments: [false, true])
     func loadingReplacementKeepsTheResumePosition(downloaded: Bool) async throws {
         let h = try RecoveryHarness(startupGrace: .seconds(3))
@@ -752,11 +834,64 @@ struct PlayerRecoveryIntegrationTests {
         if case .error = h.state.playbackState {} else {
             Issue.record("Failed restore must stop safely instead of unmuting the song at zero")
         }
+        let incident = try #require(h.diagnostics.preview().issues.first)
+        #expect(incident.problem.title.key == "Couldn’t resume at %@")
+        #expect(incident.latestEvent.contains("resume-target=37.00s"))
+        #expect(incident.detail != nil)
         // A manual retry must still use the original checkpoint.
         await h.player.resume()
         await h.player.handleEngineState(.playing, playbackToken: h.engine.token)
         #expect(h.engine.progress >= 37)
         #expect(h.engine.volume > 0)
+        await h.player.stop()
+    }
+
+    @Test func bluetoothConnectedAtLaunchKeepsRemoteIOWhenSavingPosition() async throws {
+        let factory = StreamingDriverFactory()
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
+        let h = try RecoveryHarness(startupGrace: .seconds(30), engineOverride: engine)
+        defer { engine.stop() }
+        h.audioSession.outputs = [RecoveryTestAudioSession.headphones]
+        try await h.play(["a"])
+        let current = try #require(factory.drivers.first)
+        #expect(current.outputMode == .remoteIO)
+        current.setPosition(3)
+        await h.player.saveCurrentPosition()
+        await h.player.handleRouteChange(.routeConfigurationChange)
+        #expect(factory.drivers.count == 1)
+        #expect(!current.wasStopped)
+        #expect(engine.progress == 3)
+        await h.player.stop()
+    }
+
+    @Test func usesRendererOnlyForCarPlayAndAirPlay() async throws {
+        let factory = StreamingDriverFactory()
+        let engine = AudioStreamingEngine(driverFactory: factory.make)
+        let h = try RecoveryHarness(startupGrace: .seconds(30), engineOverride: engine)
+        defer { engine.stop() }
+        h.audioSession.outputs = [.init(uid: "car", portType: .carAudio)]
+        try await h.play(["a", "b", "c", "d", "e"])
+        #expect(factory.drivers.last?.outputMode == .renderer)
+        #expect(!h.report.contains("airplay=true"))
+        h.audioSession.outputs = []
+        await h.player.handleRouteChange(.unknown)
+        try await h.player.skipToNext()
+        #expect(factory.drivers.last?.outputMode == .renderer)
+        h.audioSession.outputs = [RecoveryTestAudioSession.headphones]
+        await h.player.handleRouteChange(.unknown)
+        #expect(factory.drivers.last?.outputMode == .remoteIO)
+        try await h.player.skipToNext()
+        #expect(factory.drivers.last?.outputMode == .remoteIO)
+        h.audioSession.outputs = [.init(uid: "room", portType: .airPlay)]
+        await h.player.handleRouteChange(.unknown)
+        #expect(factory.drivers.last?.outputMode == .remoteIO)
+        try await h.player.skipToNext()
+        #expect(factory.drivers.last?.outputMode == .renderer)
+        h.audioSession.outputs = [RecoveryTestAudioSession.speaker]
+        await h.player.handleRouteChange(.unknown)
+        #expect(factory.drivers.last?.outputMode == .remoteIO)
+        try await h.player.skipToNext()
+        #expect(factory.drivers.last?.outputMode == .remoteIO)
         await h.player.stop()
     }
 
@@ -1648,6 +1783,33 @@ struct TranscodedSeekIntegrationTests {
 @Suite("AudioStreaming playback presentation", .serialized)
 @MainActor
 struct AudioStreamingPresentationIntegrationTests {
+    @Test func radioUsesRemoteIOOnTheBuiltInSpeaker() async throws {
+        try AVAudioSession.sharedInstance().setCategory(.playback)
+        try AVAudioSession.sharedInstance().setActive(true)
+        let url = try #require(Bundle(for: RecoveryAudioFixtureBundle.self).url(
+            forResource: "stream-aac.m4a", withExtension: nil
+        ))
+        let station = try JSONDecoder().decode(InternetRadioStation.self, from: JSONSerialization.data(
+            withJSONObject: ["id": "test-radio", "name": "Test radio", "streamUrl": url.absoluteString]
+        ))
+        let engine = AudioStreamingEngine(driverFactory: { mode in
+            let driver = AudioStreamingDriver(outputMode: mode)
+            #expect(driver.outputMode == .remoteIO)
+            return driver
+        })
+        engine.volume = 0
+        let h = try RecoveryHarness(engineOverride: engine)
+        defer { engine.stop() }
+        h.audioSession.outputs = [RecoveryTestAudioSession.speaker]
+
+        try await h.player.playRadio(station)
+        try await h.waitUntil { engine.progress > 0.1 }
+        #expect(h.state.currentRadio?.id == station.id)
+        #expect(h.state.isLiveStream)
+        #expect(h.state.playbackState == .playing)
+        await h.player.stop()
+    }
+
     @Test func networkChangePreservesTheRealDecodedQueue() async throws {
         try AVAudioSession.sharedInstance().setCategory(.playback)
         try AVAudioSession.sharedInstance().setActive(true)
@@ -1655,9 +1817,9 @@ struct AudioStreamingPresentationIntegrationTests {
             forResource: "stream-aac.m4a", withExtension: nil
         ))
         let readers = Mutex(0)
-        let engine = AudioStreamingEngine(driverFactory: {
+        let engine = AudioStreamingEngine(driverFactory: { mode in
             readers.withLock { $0 += 1 }
-            return AudioStreamingDriver()
+            return AudioStreamingDriver(outputMode: mode)
         })
         engine.volume = 0
         let h = try RecoveryHarness(engineOverride: engine)

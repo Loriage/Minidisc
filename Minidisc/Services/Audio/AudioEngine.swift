@@ -1,6 +1,20 @@
 import AVFoundation
 import Foundation
 
+/// Based on the actual audio output, independent of any connected CarPlay scene.
+nonisolated enum AudioPlaybackRoute: Sendable {
+    case standard, bluetoothA2DP, airPlay, carPlay
+
+    init?(outputs: [AudioRouteOutputSnapshot]) {
+        // The session can briefly report no ports while changing routes.
+        guard !outputs.isEmpty else { return nil }
+        if outputs.contains(where: { $0.portType == .airPlay }) { self = .airPlay }
+        else if outputs.contains(where: { $0.portType == .carAudio }) { self = .carPlay }
+        else if outputs.contains(where: { $0.portType == .bluetoothA2DP }) { self = .bluetoothA2DP }
+        else { self = .standard }
+    }
+}
+
 nonisolated enum AudioEngineState: Equatable, Sendable {
     case buffering
     case playing
@@ -187,12 +201,12 @@ nonisolated protocol AudioEngine: AnyObject, Sendable {
     /// Whether buffered entries can survive a path change using the engine's own reconnect logic.
     var preservesPreloadOnNetworkChange: Bool { get }
 
-    /// Whether setAirPlayActive adapts the prepared transition without discarding its source.
+    /// Whether setPlaybackRoute adapts the prepared transition without discarding its source.
     var preservesPreloadOnAirPlayChange: Bool { get }
 
     /// AirPlay always uses sequential playback, even when a crossfade is requested.
     /// Engines that cannot preserve the preparation must cancel it here.
-    func setAirPlayActive(_ active: Bool)
+    func setPlaybackRoute(_ route: AudioPlaybackRoute)
 
     /// Supplies the initial library duration and later refinements for transition planning.
     /// Engines may replace the initial fallback once the source duration is known.

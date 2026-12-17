@@ -89,6 +89,13 @@ nonisolated struct PlaybackNetworkRecoveryAttemptBudget: Sendable {
     }
 }
 
+private extension PlayerState {
+    var diagnosticMedia: PlaybackDiagnostics.Preview.Media? {
+        if let currentTrack { return .init(currentTrack) }
+        return currentRadio.map { .init(id: "radio:\($0.id)", title: $0.name) }
+    }
+}
+
 actor PlayerService: PlayerServiceProtocol {
     private struct PendingSystemResume {
         let trackID: String
@@ -150,7 +157,7 @@ actor PlayerService: PlayerServiceProtocol {
     private var audioSystemRecoveryTask: Task<Void, Never>?
     private var audioSystemRecoveryGeneration: UInt64 = 0
     private var lastKnownAudioOutputs: [AudioRouteOutputSnapshot] = []
-    private var isAirPlayActive = false
+    private var playbackRoute: AudioPlaybackRoute = .standard
     private var interruptionObserver: NSObjectProtocol?
     private var routeChangeObserver: NSObjectProtocol?
     private var mediaServicesResetObserver: NSObjectProtocol?
@@ -353,6 +360,7 @@ actor PlayerService: PlayerServiceProtocol {
 
     private func registerActiveEnginePlayback(
         _ token: AudioEnginePlaybackToken,
+        media: PlaybackDiagnostics.Preview.Media?,
         playbackGeneration: UInt64,
         transportIntentGeneration: UInt64
     ) {
@@ -361,7 +369,11 @@ actor PlayerService: PlayerServiceProtocol {
             playbackGeneration: playbackGeneration,
             transportIntentGeneration: transportIntentGeneration
         )
-        playbackDiagnostics.record(.activeItem(token, source: currentSource.map(diagnosticSourceKind)))
+        playbackDiagnostics.record(
+            .activeItem(token, source: currentSource.map(diagnosticSourceKind)),
+            media: media,
+            request: currentSource.map { PlaybackRequestDiagnostics(url: $0.url, headerCount: $0.customHeaders.count) }
+        )
         activeEngineState = nil
         activeEngineStartedAt = .now
     }
@@ -479,6 +491,7 @@ actor PlayerService: PlayerServiceProtocol {
         let tracks = requestedOrder == .shuffled ? tracks.shuffled() : tracks
         let startIndex = requestedOrder == .shuffled ? 0 : startIndex
         guard tracks.indices.contains(startIndex) else { return }
+        let media = PlaybackDiagnostics.Preview.Media(tracks[startIndex])
         playbackDiagnostics.record(.command(.play(queueCount: tracks.count, startIndex: startIndex)))
         queueBuildGeneration &+= 1
         stoppedAtEndOfQueue = false
@@ -498,7 +511,7 @@ actor PlayerService: PlayerServiceProtocol {
             do { try await Task.sleep(for: .seconds(10)) } catch { return }
             guard !Task.isCancelled else { return }
             preparationDiagnostics.record(.preparation(attempt: generation, stage: .delayed,
-                seconds: ProcessInfo.processInfo.systemUptime - preparationStarted))
+                seconds: ProcessInfo.processInfo.systemUptime - preparationStarted), media: media)
         }
         defer {
             preparationTimeout.cancel()
@@ -592,7 +605,7 @@ actor PlayerService: PlayerServiceProtocol {
             do {
                 source = try await resolveSource(song, serverId: serverId)
             } catch let e as MinidiscError {
-                playbackDiagnostics.record(.operationFailed(item: nil, failure: PlaybackDiagnosticFailure(e)))
+                playbackDiagnostics.record(.operationFailed(item: nil, failure: PlaybackDiagnosticFailure(e)), media: media)
                 guard isCurrentPlaybackIntent(
                     playbackGeneration: generation,
                     transportIntentGeneration: transportGeneration
@@ -600,7 +613,7 @@ actor PlayerService: PlayerServiceProtocol {
                 await MainActor.run { state.playbackState = previousPlaybackState }
                 throw e
             } catch {
-                playbackDiagnostics.record(.operationFailed(item: nil, failure: PlaybackDiagnosticFailure(error)))
+                playbackDiagnostics.record(.operationFailed(item: nil, failure: PlaybackDiagnosticFailure(error)), media: media)
                 guard isCurrentPlaybackIntent(
                     playbackGeneration: generation,
                     transportIntentGeneration: transportGeneration
@@ -749,8 +762,10 @@ actor PlayerService: PlayerServiceProtocol {
             url: source.url,
             headers: source.customHeaders
         )
+        let media = PlaybackDiagnostics.Preview.Media(song)
         registerActiveEnginePlayback(
             playbackToken,
+            media: media,
             playbackGeneration: generation,
             transportIntentGeneration: transportGeneration
         )
@@ -843,6 +858,7 @@ actor PlayerService: PlayerServiceProtocol {
                 cacheDownloadTask = Task { [weak self] in
                     await self?.cacheStreamAfterDelay(
                         songId: songId,
+                        media: media,
                         serverId: serverId,
                         streamURL: cacheStreamURL,
                         customHeaders: customHeaders,
@@ -1028,6 +1044,7 @@ actor PlayerService: PlayerServiceProtocol {
         )
         registerActiveEnginePlayback(
             playbackToken,
+            media: .init(id: "radio:\(station.id)", title: station.name),
             playbackGeneration: generation,
             transportIntentGeneration: transportGeneration
         )
@@ -1693,6 +1710,7 @@ actor PlayerService: PlayerServiceProtocol {
         let resumeSnapshot = await MainActor.run {
             (
                 trackID: state.currentTrack?.id,
+                media: state.diagnosticMedia,
                 playbackState: state.playbackState,
                 duration: state.duration,
                 position: state.position
@@ -1758,6 +1776,7 @@ actor PlayerService: PlayerServiceProtocol {
             )
             registerActiveEnginePlayback(
                 playbackToken,
+                media: resumeSnapshot.media,
                 playbackGeneration: playbackGeneration,
                 transportIntentGeneration: transportGeneration
             )
@@ -1944,19 +1963,52 @@ actor PlayerService: PlayerServiceProtocol {
             return
         }
         cancelSeekPreparation()
+        // A jump in either direction invalidates both playhead samples. Keep the
+        // recovery marker and retry budget, but stop comparing across the seek.
+        if let requestToken, isCurrentEngineEvent(requestToken) {
+            preparingSeek = requestedSeekGeneration
+            cancelNetworkRecoveryProbe()
+            cancelNetworkRecoveryValidation()
+            // A manual seek can supersede the saved position before the first
+            // playing callback or while its own seek is suspended.
+            if isMutedForRestore { pendingRestoreInfo = nil }
+        }
         // Finalize the current segment and start a fresh one so that only
         // audio actually heard after the seek point is counted in played time.
         playbackProgressTracker.breakContinuity()
         let succeeded = await engine.seek(to: target)
         let landed = engine.progress
+        if preparingSeek == requestedSeekGeneration { preparingSeek = nil }
+        let stale = requestedSeekGeneration != seekGeneration || requestedPlaybackGeneration != playbackGeneration
+            || requestToken != activeEnginePlayback?.token
         playbackDiagnostics.record(.seekCompleted(
             item: requestToken, target: target, position: landed, succeeded: succeeded,
-            stale: requestedSeekGeneration != seekGeneration || requestedPlaybackGeneration != playbackGeneration
+            stale: stale
         ))
-        guard requestedSeekGeneration == seekGeneration,
-              requestedPlaybackGeneration == playbackGeneration else {
+        guard !stale else {
             Logger.player.debug("[SEEK] discarded stale completion for target=\(target, format: .fixed(precision: 3))s")
             return
+        }
+        if isMutedForRestore, let requestToken, isCurrentEngineEvent(requestToken) {
+            guard succeeded else {
+                _ = await finishFailedPlayback(error: .playbackPositionUnavailable,
+                                               expectedPlaybackGeneration: requestedPlaybackGeneration,
+                                               expectedTransportGeneration: initialTransport)
+                return
+            }
+            let volume = await playbackPreferences.restoredVolume
+            guard requestedSeekGeneration == seekGeneration, isCurrentEngineEvent(requestToken) else { return }
+            engine.volume = volume
+            isMutedForRestore = false
+            isRestoringSession = false
+        }
+        if let requestToken, isCurrentEngineEvent(requestToken), let trackID = networkReloadRequiredTrackID {
+            networkRecoveryValidationToken = requestToken
+            if activeEngineState == .playing {
+                armNetworkRecoveryValidation(playbackToken: requestToken, trackID: trackID)
+            } else {
+                await armNetworkRecoveryProbe(trackID: trackID, delay: networkRecoveryTiming.stallGrace, requireStall: true)
+            }
         }
         guard succeeded else {
             Logger.player.warning(
@@ -2052,7 +2104,7 @@ actor PlayerService: PlayerServiceProtocol {
         networkReloadRequiredTrackID = nil
         let token = engine.play(trackID: track.id, url: completed.url, headers: completed.customHeaders)
         engine.pause()
-        registerActiveEnginePlayback(token, playbackGeneration: generation, transportIntentGeneration: transport)
+        registerActiveEnginePlayback(token, media: .init(track), playbackGeneration: generation, transportIntentGeneration: transport)
         engine.setTrackDuration(track.duration)
         let succeeded = await engine.seek(to: target)
         let landed = engine.progress
@@ -2196,14 +2248,15 @@ actor PlayerService: PlayerServiceProtocol {
             wasTrackCompletedNaturally = false
             playbackProgressTracker.startTrack()
             if let source = currentSource {
-                let trackID = await MainActor.run { state.currentTrack?.id ?? "repeat" }
+                let track = await MainActor.run { state.currentTrack }
                 let playbackToken = engine.play(
-                    trackID: trackID,
+                    trackID: track?.id ?? "repeat",
                     url: source.url,
                     headers: source.customHeaders
                 )
                 registerActiveEnginePlayback(
                     playbackToken,
+                    media: track.map { .init($0) },
                     playbackGeneration: playbackGeneration,
                     transportIntentGeneration: transportIntentGeneration
                 )
@@ -2814,7 +2867,7 @@ actor PlayerService: PlayerServiceProtocol {
         playbackToken: AudioEnginePlaybackToken,
         trackID: String
     ) {
-        guard networkRecoveryValidationTask == nil,
+        guard preparingSeek == nil, networkRecoveryValidationTask == nil,
               networkRecoveryValidationToken == playbackToken,
               networkReloadRequiredTrackID == trackID else { return }
 
@@ -2922,7 +2975,9 @@ actor PlayerService: PlayerServiceProtocol {
         Logger.player.warning(
             "[NETWORK-RECOVERY] rebuilt item did not advance track='\(trackID, privacy: .public)' — retrying"
         )
-        await armNetworkRecoveryProbe(trackID: trackID, delay: .milliseconds(250), requireStall: false)
+        // Startup grace may delay this probe for several seconds. Recheck that
+        // the clock is still stalled before replacing a now-healthy item.
+        await armNetworkRecoveryProbe(trackID: trackID, delay: .milliseconds(250), requireStall: true)
     }
 
     private func armNetworkRecoveryProbe(
@@ -2933,7 +2988,8 @@ actor PlayerService: PlayerServiceProtocol {
         // Keep one deadline per stalled item. KVO emits several paused/buffering callbacks
         // during a load: they must neither shorten the startup grace nor cancel a rebuild
         // already suspended in the resolver. Budget exhaustion is decided AFTER the wait.
-        guard audioSystemRecovery == nil, preparingSeek == nil, networkRecoveryTask == nil else { return }
+        guard audioSystemRecovery == nil, preparingSeek == nil || activeEnginePlayback == nil,
+              networkRecoveryTask == nil else { return }
         let pathGeneration = latestNetworkPathEvent.generation
         let requestGeneration = networkRecoveryTaskGeneration
         let expectedPlaybackGeneration = playbackGeneration
@@ -3175,6 +3231,7 @@ actor PlayerService: PlayerServiceProtocol {
         )
         registerActiveEnginePlayback(
             token,
+            media: .init(track),
             playbackGeneration: expectedPlaybackGeneration,
             transportIntentGeneration: expectedTransportGeneration
         )
@@ -3231,6 +3288,7 @@ actor PlayerService: PlayerServiceProtocol {
     /// never stop a newer track or overwrite a user pause.
     private func finishFailedPlayback(
         error: MinidiscError,
+        resume: PlaybackDiagnosticFailure.Resume? = nil,
         expectedPlaybackGeneration: UInt64,
         expectedTransportGeneration: UInt64
     ) async -> Bool {
@@ -3250,7 +3308,8 @@ actor PlayerService: PlayerServiceProtocol {
         cancelPendingCacheDownload()
         cancelPendingPrefetch()
         pendingRestoreInfo = nil
-        playbackDiagnostics.record(.operationFailed(item: activeEnginePlayback?.token, failure: PlaybackDiagnosticFailure(error)))
+        playbackDiagnostics.record(.operationFailed(item: activeEnginePlayback?.token,
+                                                    failure: PlaybackDiagnosticFailure(error, resume: resume)))
         engine.stop()
         activeEnginePlayback = nil
         activeEngineState = nil
@@ -3575,7 +3634,7 @@ actor PlayerService: PlayerServiceProtocol {
     }
 
     private func checkPrefetchThreshold() async {
-        updateAirPlayPlaybackMode(outputs: currentAudioRouteOutputs())
+        updatePlaybackRoute(outputs: currentAudioRouteOutputs())
         guard !prefetchScheduled else { return }
         // Read only tick scalars here; copying a large queue every 500 ms is unnecessary.
         let (currentIndex, duration, position, hasNextTrack, repeatMode) = await MainActor.run {
@@ -3680,7 +3739,7 @@ actor PlayerService: PlayerServiceProtocol {
             prefetchGeneration: prefetchGeneration
         ) else { return }
         // A route/settings change may occur while resolution is suspended.
-        let overlap = isAirPlayActive ? 0 : Self.effectiveCrossfadeOverlap(
+        let overlap = playbackRoute == .airPlay ? 0 : Self.effectiveCrossfadeOverlap(
             duration: crossfadeConfig.duration,
             disableForGapless: crossfadeConfig.disableForGapless,
             isGaplessPair: isPair
@@ -3960,6 +4019,7 @@ actor PlayerService: PlayerServiceProtocol {
                 let recoveringAudio = audioSystemRecovery?.token == playbackToken
                 if info.seekTime > 0 {
                     let requestedSeekGeneration = seekGeneration
+                    let started = ProcessInfo.processInfo.systemUptime
                     let succeeded = await engine.seek(to: info.seekTime)
                     guard isCurrentEngineEvent(playbackToken), requestedSeekGeneration == seekGeneration,
                           restoringTransportGeneration == transportIntentGeneration else { return }
@@ -3972,6 +4032,7 @@ actor PlayerService: PlayerServiceProtocol {
                             Logger.player.warning("[RESTORE] position restore failed — stopping before unmuting")
                             _ = await finishFailedPlayback(
                                 error: .playbackPositionUnavailable,
+                                resume: .init(target: info.seekTime, elapsed: ProcessInfo.processInfo.systemUptime - started),
                                 expectedPlaybackGeneration: playbackGeneration,
                                 expectedTransportGeneration: transportIntentGeneration
                             )
@@ -4196,6 +4257,7 @@ actor PlayerService: PlayerServiceProtocol {
 
     private func cacheStreamAfterDelay(
         songId: String,
+        media: PlaybackDiagnostics.Preview.Media,
         serverId: UUID,
         streamURL: URL,
         customHeaders: [String: String],
@@ -4243,7 +4305,7 @@ actor PlayerService: PlayerServiceProtocol {
                 playbackDiagnostics.record(.cache(.cancelled))
                 Logger.player.debug("Cache download cancelled for '\(songId, privacy: .public)'")
             } else {
-                playbackDiagnostics.record(.cache(.failed(code: (error as NSError).code)))
+                playbackDiagnostics.record(.cache(.failed(code: (error as NSError).code)), media: media)
                 Logger.player.debug("Cache download failed for '\(songId, privacy: .public)': \(error, privacy: .public)")
             }
         }
@@ -4377,7 +4439,7 @@ extension PlayerService {
     private func activateAudioSession() throws {
         try audioSession.activate()
         let outputs = currentAudioRouteOutputs()
-        updateAirPlayPlaybackMode(outputs: outputs)
+        updatePlaybackRoute(outputs: outputs)
         if audioSystemRecovery == nil {
             if !outputs.isEmpty { lastKnownAudioOutputs = outputs }
         }
@@ -4631,7 +4693,7 @@ extension PlayerService {
                 }
                 do { try await Task.sleep(for: audioRecoveryTiming.pollInterval) } catch { return }
             }
-            let volume = await playbackPreferences.restoredVolume
+            let (volume, media) = await MainActor.run { (playbackPreferences.restoredVolume, state.diagnosticMedia) }
             guard isCurrentAudioRecovery(id) else { return }
             await waitForTransitionCommit()
             guard isCurrentAudioRecovery(id), var attempt = audioSystemRecovery else { return }
@@ -4660,7 +4722,7 @@ extension PlayerService {
             pendingRestoreInfo = (seekTime: attempt.position, pause: false)
             let token = engine.play(trackID: attempt.trackID, url: attempt.source.url, headers: attempt.source.customHeaders)
             registerActiveEnginePlayback(
-                token, playbackGeneration: attempt.playbackGeneration,
+                token, media: media, playbackGeneration: attempt.playbackGeneration,
                 transportIntentGeneration: attempt.transportIntentGeneration
             )
             engine.setTrackDuration(attempt.duration)
@@ -4800,7 +4862,7 @@ extension PlayerService {
         previousRouteOutputs: [AudioRouteOutputSnapshot]
     ) async {
         let currentOutputs = currentAudioRouteOutputs()
-        updateAirPlayPlaybackMode(outputs: currentOutputs)
+        updatePlaybackRoute(outputs: currentOutputs)
         let previousTypes = previousRouteOutputs.map(\.portType)
         let currentTypes = currentOutputs.map(\.portType)
         playbackDiagnostics.record(
@@ -4854,18 +4916,19 @@ extension PlayerService {
         }
     }
 
-    private func updateAirPlayPlaybackMode(outputs: [AudioRouteOutputSnapshot]) {
-        guard !outputs.isEmpty else { return }
-        let active = outputs.contains { $0.portType == .airPlay }
-        guard active != isAirPlayActive else { return }
-        isAirPlayActive = active
-        if !engine.preservesPreloadOnAirPlayChange {
-            // AVPlayer discards its preparation in setAirPlayActive. AudioStreaming adapts
+    private func updatePlaybackRoute(outputs: [AudioRouteOutputSnapshot]) {
+        guard let route = AudioPlaybackRoute(outputs: outputs), playbackRoute != route else { return }
+        let airPlayChanged = (playbackRoute == .airPlay) != (route == .airPlay)
+        playbackRoute = route
+        if airPlayChanged && !engine.preservesPreloadOnAirPlayChange {
+            // AVPlayer discards its preparation when AirPlay changes. AudioStreaming adapts
             // the same prepared source and must keep the service's matching hand-off metadata.
             cancelPendingPrefetch()
         }
-        engine.setAirPlayActive(active)
-        playbackDiagnostics.record(.audioSession(.transitionModeChanged(airPlay: active)))
+        engine.setPlaybackRoute(route)
+        if airPlayChanged {
+            playbackDiagnostics.record(.audioSession(.transitionModeChanged(airPlay: route == .airPlay)))
+        }
     }
 
     private func currentAudioRouteOutputs() -> [AudioRouteOutputSnapshot] {

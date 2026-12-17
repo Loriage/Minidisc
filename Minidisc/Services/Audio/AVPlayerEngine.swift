@@ -456,7 +456,8 @@ nonisolated final class AVPlayerEngine: AudioEngine, @unchecked Sendable {
         }
     }
 
-    func setAirPlayActive(_ active: Bool) {
+    func setPlaybackRoute(_ route: AudioPlaybackRoute) {
+        let active = route == .airPlay
         lock.lock()
         defer { lock.unlock() }
         guard airPlayActive != active else { return }

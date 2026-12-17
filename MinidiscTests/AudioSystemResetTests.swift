@@ -82,7 +82,7 @@ struct AudioSystemResetTests {
         let engine = AVPlayerEngine(diagnostics: diagnostics, playerFactory: factory.makePlayer)
         let url = try silentWave()
         defer { engine.stop(); try? FileManager.default.removeItem(at: url) }
-        engine.setAirPlayActive(true)
+        engine.setPlaybackRoute(.airPlay)
         let first = engine.play(trackID: "PRIVATE_FIRST", url: url, headers: [:])
         let oldItem = try #require(factory.players[0].currentItem)
         engine.preloadNext(trackID: "PRIVATE_NEXT", url: url, headers: [:], crossfadeDuration: 0, replayGainDB: 0)
@@ -163,7 +163,7 @@ struct AudioSystemResetTests {
         let engine = AVPlayerEngine(playerFactory: factory.makePlayer)
         let url = try silentWave()
         defer { engine.stop(); try? FileManager.default.removeItem(at: url) }
-        engine.setAirPlayActive(true)
+        engine.setPlaybackRoute(.airPlay)
         let first = engine.play(trackID: "first", url: url, headers: [:])
         let active = factory.players[0]
         let standby = factory.players[1]
@@ -193,11 +193,11 @@ struct AudioSystemResetTests {
         let activeItem = try #require(factory.players[0].currentItem)
         #expect(factory.players[1].currentItem != nil)
 
-        engine.setAirPlayActive(true)
+        engine.setPlaybackRoute(.airPlay)
         #expect(factory.players[0].currentItem === activeItem)
         #expect(factory.players[1].currentItem == nil)
         #expect(!activeItem.forwardPlaybackEndTime.isValid)
-        engine.setAirPlayActive(false)
+        engine.setPlaybackRoute(.standard)
         engine.preloadNext(trackID: "next", url: url, headers: [:], crossfadeDuration: 0, replayGainDB: 0)
         #expect(factory.players[1].currentItem == nil)
         #expect(factory.players[0].items().count == 2)
@@ -208,7 +208,7 @@ struct AudioSystemResetTests {
         let engine = AVPlayerEngine(playerFactory: factory.makePlayer)
         let url = try silentWave()
         defer { engine.stop(); try? FileManager.default.removeItem(at: url) }
-        engine.setAirPlayActive(true)
+        engine.setPlaybackRoute(.airPlay)
         engine.play(trackID: "first", url: url, headers: [:])
         engine.resetAfterMediaServicesReset()
         engine.play(trackID: "first", url: url, headers: [:])
@@ -228,7 +228,7 @@ struct AudioSystemResetTests {
         engine.delegate = events
         let url = try silentWave()
         defer { engine.stop(); try? FileManager.default.removeItem(at: url) }
-        engine.setAirPlayActive(airPlay)
+        engine.setPlaybackRoute(airPlay ? .airPlay : .standard)
         let token = engine.play(trackID: "first", url: url, headers: [:])
         let oldItem = try #require(factory.players[0].currentItem)
         engine.preloadNext(trackID: "next", url: url, headers: [:], crossfadeDuration: 0, replayGainDB: -6)
@@ -274,7 +274,7 @@ struct AudioSystemResetTests {
         engine.delegate = events
         let url = try silentWave()
         defer { engine.stop(); try? FileManager.default.removeItem(at: url) }
-        engine.setAirPlayActive(true)
+        engine.setPlaybackRoute(.airPlay)
         let firstToken = engine.play(trackID: "first", url: url, headers: [:])
         let active = factory.players[0]
         if userPaused { engine.pause() } else { active.pause() }
@@ -315,7 +315,7 @@ struct AudioSystemResetTests {
         let engine = AVPlayerEngine(diagnostics: diagnostics, playerFactory: factory.makePlayer)
         let url = try silentWave()
         defer { engine.stop(); try? FileManager.default.removeItem(at: url) }
-        engine.setAirPlayActive(true)
+        engine.setPlaybackRoute(.airPlay)
         engine.play(trackID: "first", url: url, headers: [:])
         engine.setTrackDuration(1)
         engine.preloadNext(trackID: "next", url: url, headers: [:], crossfadeDuration: 0, replayGainDB: 0)
@@ -344,7 +344,7 @@ struct AudioSystemResetTests {
         let engine = AVPlayerEngine(playerFactory: factory.makePlayer)
         let url = try silentWave()
         defer { engine.stop(); try? FileManager.default.removeItem(at: url) }
-        engine.setAirPlayActive(true)
+        engine.setPlaybackRoute(.airPlay)
         engine.play(trackID: "first", url: url, headers: [:])
         engine.pause()
         let current = try #require(factory.players[0].currentItem)
@@ -354,7 +354,7 @@ struct AudioSystemResetTests {
         #expect(factory.players[0].currentItem === current)
         engine.preloadNext(trackID: "replacement", url: url, headers: [:], crossfadeDuration: 0, replayGainDB: 0)
         #expect(factory.players[0].items().count == 2)
-        engine.setAirPlayActive(false)
+        engine.setPlaybackRoute(.standard)
         #expect(factory.players[0].items().count == 1)
         #expect(factory.players[0].currentItem === current)
         #expect(factory.players[0].actionAtItemEnd == .pause)
@@ -383,7 +383,7 @@ struct AudioSystemResetTests {
         engine.play(trackID: "second", url: url, headers: [:])
         engine.pause()
         let second = try #require(factory.players[1].currentItem)
-        engine.setAirPlayActive(true)
+        engine.setPlaybackRoute(.airPlay)
         engine.preloadNext(trackID: "third", url: url, headers: [:], crossfadeDuration: 0, replayGainDB: 0)
         #expect(factory.players[1].currentItem === second)
         #expect(factory.players[1].items().count == 2)

@@ -22,9 +22,9 @@
 
 ## Screenshots
 
-| Home | Discover | Player | Album | Lidarr |
-| :---: | :---: | :---: | :---: | :---: |
-| <img src="assets/screenshots/home.jpeg" width="150"> | <img src="assets/screenshots/discover.jpeg" width="150"> | <img src="assets/screenshots/player.jpeg" width="150"> | <img src="assets/screenshots/album.jpeg" width="150"> | <img src="assets/screenshots/lidarr-album.jpeg" width="150"> |
+| Home | Discover | Player | Album |
+| :---: | :---: | :---: | :---: |
+| <img src="assets/screenshots/home.jpeg" width="150"> | <img src="assets/screenshots/discover.jpeg" width="150"> | <img src="assets/screenshots/player.jpeg" width="150"> | <img src="assets/screenshots/album.jpeg" width="150"> |
 
 ## What is Minidisc?
 

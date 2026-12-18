@@ -86,9 +86,6 @@ If you're looking for a client that also supports macOS, I'd recommend taking a 
 - **AudioMuse-AI** for weekly mood playlists generated from the audio analysis of your library.
 - **Library management** through optional third-party integrations with Lidarr and Aurral.
 
-> [!NOTE]
-> Some features, including Aurral, Last.fm and animated artwork, are currently available in the beta builds.
-
 **Privacy**
 
 - No advertising, analytics or tracking.

@@ -30,7 +30,7 @@
 
 Minidisc is a native iOS music player written in Swift and SwiftUI, inspired by Apple Music and designed for people who own their music.
 
-It supports the Subsonic and OpenSubsonic APIs and works with [Navidrome](https://www.navidrome.org), [Aurral](https://aurral.org) and other compatible servers.
+It supports the Subsonic and OpenSubsonic APIs and works with [Navidrome](https://www.navidrome.org) and other compatible servers.
 
 You can also use Minidisc with local music folders, either on their own or alongside your server library. Both sources share the same interface, search and playback queue.
 
@@ -54,7 +54,7 @@ If you're looking for a client that also supports macOS, I'd recommend taking a 
 **Native iOS experience**
 
 - Native iOS 26 interface with Liquid Glass.
-- Full-screen player with artwork-based backgrounds.
+- Animated album artwork in the player and on the Lock Screen when supported by your server.
 - Mini-player integrated into the tab bar.
 - Personalized Home screen with top picks, recently played music and genre shelves.
 - Background playback with Lock Screen and Control Center controls.
@@ -67,7 +67,6 @@ If you're looking for a client that also supports macOS, I'd recommend taking a 
 - ReplayGain support.
 - Lossless streaming and Ogg Opus support.
 - Lyrics, shuffle, repeat and queue management.
-- Animated album artwork in the player and on the Lock Screen when supported by your server.
 - Automatic restoration of the playback queue and position.
 
 **Your library**

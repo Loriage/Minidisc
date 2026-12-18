@@ -84,8 +84,7 @@ If you're looking for a client that also supports macOS, I'd recommend taking a 
 - **ListenBrainz** for scrobbling and personalized recommendations.
 - **Last.fm** for scrobbling and Now Playing. Both can be enabled independently.
 - **AudioMuse-AI** for weekly mood playlists generated from the audio analysis of your library.
-- **Lidarr** for managing artists, monitoring albums, searching for releases, tracking downloads and handling manual imports.
-- **Aurral** for requesting music, following releases and managing Flows.
+- **Library management** through optional third-party integrations with Lidarr and Aurral.
 
 > [!NOTE]
 > Some features, including Aurral, Last.fm and animated artwork, are currently available in the beta builds.
